@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """ML4N Project 7 — Sezione 2.1: preparazione del dataset per il training supervisionato.
 
-Operazioni (scaletta, Fase 3, punti 1-5):
+Operazioni:
   1. carica il dataset per utente (utenti.csv della Sezione 1) e controlla che sia integro;
   2. associa le etichette (gia' presenti) e verifica che `author` non sia usato come feature;
   3. divide gli utenti in training (80%) e test (20%) con split STRATIFICATO per genere
@@ -20,7 +20,6 @@ Output in codice/risultati_sezione2/: split_utenti.csv, tables/, figures/, repor
 from __future__ import annotations
 
 import logging
-import sys
 
 import matplotlib
 matplotlib.use("Agg")  # grafici su file (terminale del cluster)
@@ -31,10 +30,9 @@ from sklearn.dummy import DummyClassifier
 from sklearn.metrics import accuracy_score, classification_report, confusion_matrix, f1_score
 from sklearn.model_selection import train_test_split
 
-from comune import (ETICHETTE, FASCE, FILE_SPLIT, MAX_DF, MIN_DF, QUOTA_TEST, RISULTATI, SEED,
-                               carica_utenti, crea_pipeline, crea_vettorizzatore)
+from comune import (ETICHETTE, FASCE, FIG, FILE_SPLIT, MAX_DF, MIN_DF, QUOTA_TEST, RISULTATI, SEED, TAB,
+                    carica_utenti, configura_log, crea_pipeline, crea_vettorizzatore, esegui, md)
 
-TAB, FIG = RISULTATI / "tables", RISULTATI / "figures"
 log = logging.getLogger("ML4N")
 
 
@@ -57,10 +55,9 @@ def carica_e_controlla() -> tuple[pd.DataFrame, dict]:
         "etichette non valide": int((~utenti["gender"].isin([0, 1])).sum()),
         "documenti vuoti": int((utenti["n_token"] == 0).sum()),
     }
-    assert controlli["autori duplicati"] == 0 and controlli["etichette non valide"] == 0, controlli
-    # La traccia vieta di usare `author` come feature: le pipeline ricevono solo la colonna `doc`.
-    FEATURE = "doc"
-    assert FEATURE != "author"
+    if controlli["autori duplicati"] or controlli["etichette non valide"]:
+        raise ValueError(f"utenti.csv non e' integro: {controlli}")
+    # La traccia vieta di usare `author` come feature: tutte le pipeline ricevono solo la colonna `doc`.
     log.info("Utenti: %s — %s — documenti vuoti: %s", f"{len(utenti):,}", percentuali(utenti["gender"]),
              controlli["documenti vuoti"])
     return utenti, controlli
@@ -72,7 +69,8 @@ def carica_e_controlla() -> tuple[pd.DataFrame, dict]:
 def split_stratificato(utenti: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     train, test = train_test_split(utenti, test_size=QUOTA_TEST, stratify=utenti["gender"], random_state=SEED)
     train, test = train.reset_index(drop=True), test.reset_index(drop=True)
-    assert set(train["author"]).isdisjoint(test["author"]), "Lo stesso utente e' in training e in test"
+    if not set(train["author"]).isdisjoint(test["author"]):
+        raise ValueError("Lo stesso utente e' in training e in test")
 
     split = pd.concat([train.assign(insieme="train"), test.assign(insieme="test")], ignore_index=True)
     split[["author", "gender", "n_commenti", "n_token", "fascia_commenti", "insieme"]].to_csv(
@@ -189,14 +187,14 @@ def vettorizzazione(utenti: pd.DataFrame, train: pd.DataFrame, test: pd.DataFram
     tab = pd.DataFrame([
         {"misura": "parole nel vocabolario (fit sul training)", "valore": f"{len(vocab_train):,}"},
         {"misura": "parole nel vocabolario se fit su tutti i 5.000 utenti", "valore": f"{len(vocab_tutti):,}"},
-        {"misura": "parole in piu' con il fit su tutti (scelte anche grazie al test: leakage evitato)", "valore": f"{len(vocab_tutti - vocab_train):,}"},
+        {"misura": "parole che entrerebbero nel vocabolario solo grazie agli utenti di test (leakage evitato)", "valore": f"{len(vocab_tutti - vocab_train):,}"},
         {"misura": "parole del vocabolario di training assenti nel fit su tutti", "valore": f"{len(vocab_train - vocab_tutti):,}"},
         {"misura": f"token del test esclusi perche' troppo comuni ({', '.join(sorted(troppo_comuni))}) [%]", "valore": f"{oov_comuni:.1f}"},
         {"misura": "token del test fuori vocabolario perche' rari o mai visti nel training [%]", "valore": f"{oov_rare:.1f}"},
         {"misura": "matrice di training (utenti x parole)", "valore": f"{X_train.shape[0]:,} x {X_train.shape[1]:,}"},
         {"misura": "matrice di test (utenti x parole)", "valore": f"{X_test.shape[0]:,} x {X_test.shape[1]:,}"},
         {"misura": "sparsita' training / test [%]", "valore": f"{sparsita(X_train)} / {sparsita(X_test)}"},
-        {"misura": "utenti con vettore vuoto training / test", "valore":
+        {"misura": "utenti con vettore vuoto dopo le soglie, training / test", "valore":
             f"{int((X_train.sum(axis=1) == 0).sum())} / {int((X_test.sum(axis=1) == 0).sum())}"},
         {"misura": "idf calcolato su (utenti di training)", "valore": f"{len(train):,}"},
         {"misura": "idf min / max", "valore": f"{idf.min():.2f} / {idf.max():.2f}"},
@@ -206,22 +204,23 @@ def vettorizzazione(utenti: pd.DataFrame, train: pd.DataFrame, test: pd.DataFram
 
 
 def report(controlli, composizione, fasce, base, vett) -> None:
-    def md(df: pd.DataFrame, index: bool = False) -> str:
-        # tabella Markdown senza dipendenze esterne (to_markdown richiederebbe il pacchetto tabulate)
-        d = df.reset_index() if index else df
-        righe = ["| " + " | ".join(map(str, d.columns)) + " |", "|" + "---|" * len(d.columns)]
-        righe += ["| " + " | ".join(map(str, r)) + " |" for r in d.itertuples(index=False)]
-        return "\n".join(righe)
-
+    vuoti = vett.loc[vett["misura"].str.startswith("utenti con vettore vuoto"), "valore"].iloc[0]
     testo = f"""# ML4N Project 7 — Sezione 2.1: preparazione del dataset
 
 ## Dati
 - Utenti: {controlli['utenti']:,}; autori duplicati: {controlli['autori duplicati']}; etichette non valide: {controlli['etichette non valide']}.
-- Utenti con documento vuoto dopo il preprocessing: {controlli['documenti vuoti']}.
+- Utenti con documento vuoto dopo il preprocessing: {controlli['documenti vuoti']} (avevano solo commenti senza token, report 1.2).
 - Feature usata: solo il testo aggregato per utente (`doc`). `author` è usato solo come chiave, come richiesto dalla traccia.
 
 ## Split stratificato ({1 - QUOTA_TEST:.0%} / {QUOTA_TEST:.0%}, random_state = {SEED})
+Lo split è per **utente** (un utente sta tutto in training o tutto nel test) e **stratificato** per genere, così le
+due classi (sbilanciate) hanno la stessa proporzione nei due insiemi ("class-ratio preserving splitting",
+7_ModelValidationSelection [S7, p. 47]). Il 20% di test è la quota usuale del corso; il seme fisso rende lo split
+riproducibile. Il test set non entra in nessuna scelta dei punti 2.2–2.3: si usa solo per la valutazione finale.
+
 {md(composizione)}
+
+Grafico: `figures/composizione_train_test.png`. Tabella: `tables/composizione_train_test.csv`.
 
 Utenti per fascia di commenti (servirà al punto 2.2d):
 
@@ -230,8 +229,20 @@ Utenti per fascia di commenti (servirà al punto 2.2d):
 ## Baseline: predice sempre la classe maggioritaria
 {md(base)}
 
+È il riferimento minimo per tutti i modelli [S8]: con le classi sbilanciate l'accuracy della baseline è alta, ma la
+macro-F1 (media delle F1 delle due classi) è bassa, perché la classe femminile non viene mai predetta. Per questo
+nella Sezione 2 si confronta la macro-F1. Tabelle: `tables/baseline_metriche.csv`, `tables/baseline_confusion_*.csv`.
+
 ## Vettorizzazione addestrata solo sul training (MIN_DF = {MIN_DF}, MAX_DF = {MAX_DF})
+Vocabolario, soglie e idf sono stimati sui soli utenti di training, dentro una Pipeline (`comune.crea_pipeline`):
+con le soglie calcolate su tutti gli utenti, il vocabolario conterrebbe parole scelte anche guardando il test
+("Never train on validation", [S7, p. 34]).
+
 {md(vett)}
+
+Gli utenti con vettore vuoto ({vuoti}) sono più dei documenti vuoti: oltre a chi non ha token, ci sono utenti che
+usano solo parole tolte dalle soglie (troppo rare o troppo comuni). Un modello lineare li classifica con la sola
+intercetta, cioè di solito come classe maggioritaria. Tabella: `tables/vettorizzazione_solo_training.csv`.
 """
     (RISULTATI / "report_s2_1.md").write_text(testo, encoding="utf-8")
 
@@ -239,10 +250,7 @@ Utenti per fascia di commenti (servirà al punto 2.2d):
 def main() -> int:
     for p in (TAB, FIG):
         p.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s",
-                        handlers=[logging.StreamHandler(sys.stdout),
-                                  logging.FileHandler(RISULTATI / "esecuzione_s2_1.log", encoding="utf-8")])
-    pd.set_option("display.width", 200)
+    configura_log("s2_1")
 
     utenti, controlli = carica_e_controlla()
     train, test = split_stratificato(utenti)
@@ -261,8 +269,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    try:
-        raise SystemExit(main())
-    except Exception:
-        logging.exception("Sezione 2.1 interrotta da un errore")
-        raise
+    esegui(main, "Sezione 2.1")

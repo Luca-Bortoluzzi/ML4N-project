@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""Machine Learning for Networking — Project 7, Sezione 1.1: EDA e qualita' dati.
+"""ML4N Project 7 — Sezione 1.1: esplorazione e qualita' dei dati.
 
-VERSIONE STATICA: legge direttamente i tre file CSV, senza parametri.
-Metti lo script e i CSV nella stessa cartella, quindi esegui:
+Legge i tre CSV del progetto (percorsi in comune.py: data_supervised.csv, data_unsupervised.csv e
+target_supervised.csv in codice/) e produce tabelle, figure e report_s1_1.md in
+risultati_sezione1/esplorazione/. Il testo dei commenti non viene modificato: il preprocessing e' nella
+Sezione 1.2 (s1_2_preprocessing.py).
 
-    python ML4N_Fase1_EDA_Static.py
+Riferimenti: distribuzioni empiriche, ECDF, percentili e outlier [S2, pp. 36-41; lab_3]; qualita' dei dati,
+valori mancanti e duplicati [S3, pp. 17-21].
 
-Oppure cambia CARTELLA_DATI qui sotto con il percorso dei tre file.
-L'output viene salvato automaticamente in 'risultati_sezione1/esplorazione'.
-
-Richiede: Python >=3.10, pandas, numpy, matplotlib.
-Non applica ancora tokenizzazione, stemming, BoW/TF-IDF o PCA.
+Esecuzione, dalla cartella codice/:
+    python3 s1_1_esplorazione.py
 """
 
 from __future__ import annotations
@@ -26,16 +26,12 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
+from comune import CARTELLA_DATI, DIR_ESPLORAZIONE, FILE_SUPERVISED, FILE_TARGET, FILE_UNSUPERVISED
 
 # ======================================================================
-# CONFIGURAZIONE STATICA — MODIFICA QUI SOLO SE I CSV NON SONO ACCANTO
-# A QUESTO SCRIPT. Non occorre specificare alcun parametro da terminale.
+# CONFIGURAZIONE — i percorsi stanno in comune.py
 # ======================================================================
-CARTELLA_DATI = Path(__file__).resolve().parent
-FILE_SUPERVISED = CARTELLA_DATI / "data_supervised.csv"
-FILE_UNSUPERVISED = CARTELLA_DATI / "data_unsupervised.csv"
-FILE_TARGET = CARTELLA_DATI / "target_supervised.csv"
-CARTELLA_RISULTATI = CARTELLA_DATI / "risultati_sezione1" / "esplorazione"
+CARTELLA_RISULTATI = DIR_ESPLORAZIONE
 TOP_N_SUBREDDIT = 20
 ESPORTA_DATASET_PULITI = True
 
@@ -48,8 +44,7 @@ def read_csv_file(path: Path) -> pd.DataFrame:
     if not path.is_file():
         raise FileNotFoundError(
             f"File CSV non trovato: {path}\n"
-            "Metti i tre CSV nella cartella dello script oppure modifica "
-            "CARTELLA_DATI / FILE_* nella configurazione iniziale."
+            "Metti i tre CSV in codice/ oppure modifica CARTELLA_DATI in comune.py."
         )
     # Valori mancanti definiti esplicitamente: solo le celle davvero vuote sono NaN.
     # Con i default di pandas anche testi legittimi come "None", "NA" o "null" diventerebbero NaN
@@ -225,6 +220,8 @@ def analyze_comments(name: str, df: pd.DataFrame, out: Path, top_n: int,
     numeric_dates = pd.to_numeric(df["created_utc"], errors="coerce")
     df["created_datetime"] = pd.to_datetime(numeric_dates, unit="s", errors="coerce", utc=True)
     invalid_dates = int(df["created_datetime"].isna().sum())
+    if invalid_dates:
+        log.warning("%s: %d timestamp non validi (esclusi dai grafici temporali)", name, invalid_dates)
     df["comment_length"] = df["body"].str.len().astype("int64")
     df["word_count_approx"] = df["body"].str.count(r"\S+").astype("int64")
 
@@ -268,6 +265,9 @@ def analyze_comments(name: str, df: pd.DataFrame, out: Path, top_n: int,
         log.info("Salvo dataset pulito: %s", destination)
         df[keep].to_csv(destination, index=False, compression="gzip", encoding="utf-8")
 
+    top_dup_count = int(top_dup["n_occorrenze"].iloc[0]) if not repeated.empty else 0
+    top_dup_author = str(top_dup["author"].iloc[0]) if not repeated.empty else ""
+    top_sub_row = sub_counts.iloc[0] if len(sub_counts) else None
     timestamp_min = df["created_datetime"].min()
     timestamp_max = df["created_datetime"].max()
     summary = {
@@ -280,6 +280,21 @@ def analyze_comments(name: str, df: pd.DataFrame, out: Path, top_n: int,
         "timestamp_distinti": df["created_utc"].nunique(dropna=True),
         "testi_distinti": df["body"].nunique(dropna=True),
         "testi_null_originali": int(missing["body"]),
+        "testi_vuoti_o_spazi_originali": int(empty_body.sum()),
+        "autori_vuoti_originali": int(missing["author"] + blank_author.sum()),
+        "subreddit_mancanti_originali": int(missing["subreddit"] + blank_subreddit.sum()),
+        "duplicato_piu_ripetuto_occorrenze": top_dup_count,
+        "duplicato_piu_ripetuto_autore": top_dup_author,
+        "duplicati_autori_coinvolti": int(repeated["author"].nunique()) if not repeated.empty else 0,
+        "lunghezza_p99": float(df["comment_length"].quantile(0.99)) if len(df) else None,
+        "lunghezza_max": int(df["comment_length"].max()) if len(df) else None,
+        "commenti_per_autore_p99": float(user_counts.quantile(0.99)) if len(user_counts) else None,
+        "commenti_per_autore_max": int(user_counts.max()) if len(user_counts) else None,
+        "autore_piu_attivo_quota_pct": round(100.0 * user_counts.iloc[0] / len(df), 2) if len(df) else None,
+        "top_n_subreddit": top_n,
+        "subreddit_piu_grande": None if top_sub_row is None else str(top_sub_row["subreddit"]),
+        "subreddit_piu_grande_commenti": None if top_sub_row is None else int(top_sub_row["n_commenti"]),
+        "subreddit_piu_grande_autori": None if top_sub_row is None else int(top_sub_row["n_autori"]),
         "timestamp_non_validi": invalid_dates,
         "data_inizio_utc": timestamp_min.isoformat() if pd.notna(timestamp_min) else None,
         "data_fine_utc": timestamp_max.isoformat() if pd.notna(timestamp_max) else None,
@@ -329,6 +344,9 @@ def analyze_target(target: pd.DataFrame, df_supervised: pd.DataFrame, counts: pd
         {"controllo": "Target senza commenti supervised", "valore": len(label_without_comments), "esito": "OK" if not label_without_comments else "ATTENZIONE"},
         {"controllo": "Autori in entrambi i dataset", "valore": len(overlap), "esito": "OK" if not overlap else "ATTENZIONE"},
     ]
+    for c in checks:
+        if c["esito"] != "OK":
+            logging.getLogger("ML4N").warning("Controllo etichette: %s = %s (%s)", c["controllo"], c["valore"], c["esito"])
     write_csv(pd.DataFrame(checks), out / "tables" / "integrity_checks.csv")
     write_csv(target, out / "data_clean" / "target_supervised_checked.csv")
 
@@ -384,53 +402,94 @@ def report_markdown(out: Path, summaries: list[dict], t: dict, checks: list[dict
             return f"{num:,.2f}".replace(",", "§").replace(".", ",").replace("§", ".")
         return f"{int(num):,}".replace(",", ".")
 
+    def pct(a: float, b: float) -> str:
+        return it_number(100.0 * a / b) if b else "n.d."
+
+    sup, uns = summaries
     lines = [
         "# ML4N Project 7 — Sezione 1.1: esplorazione e qualità dei dati", "",
         "## Ambito", "",
-        "Il report copre le analisi esplorative (EDA), la verifica delle etichette, la gestione delle righe duplicate",
-        "e la preparazione dei CSV. Il testo dei commenti viene conservato nella forma originale:",
-        "tokenizzazione, stopword removal, stemming, BoW, TF-IDF e PCA saranno svolti in una fase successiva.", "",
+        "Analisi esplorativa (EDA) dei due dataset di commenti e delle etichette, gestione delle righe duplicate e",
+        "dei valori mancanti. Il testo dei commenti resta nella forma originale: il preprocessing è nel punto 1.2",
+        "(`s1_2_preprocessing.py`), BoW, TF-IDF e PCA nei punti 1.3–1.4 (report in `risultati_sezione1/vettorizzazione/`).",
+        "Riferimenti del corso: distribuzioni empiriche, ECDF, percentili e outlier [S2, pp. 36–41; lab_3];",
+        "qualità dei dati, valori mancanti e duplicati [S3, pp. 17–21].", "",
         "## Riepilogo dataset", "",
-        "| Dataset | Righe originali | Duplicati esatti | Altre righe rimosse | Righe pulite | Autori | Subreddit |",
-        "|---|---:|---:|---:|---:|---:|---:|",
+        "| Dataset | Righe originali | Duplicati esatti | Altre righe rimosse | Righe pulite | Autori | Subreddit | Timestamp distinti | Testi distinti |",
+        "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for s in summaries:
-        lines.append("| {dataset} | {a} | {b} | {c} | {d} | {e} | {f} |".format(
+        lines.append("| {dataset} | {a} | {b} | {c} | {d} | {e} | {f} | {g} | {h} |".format(
             dataset=s["dataset"], a=it_number(s["righe_originali"]), b=it_number(s["duplicati_esatti_rimossi"]),
             c=it_number(s["righe_non_valide_rimosse"]), d=it_number(s["righe_pulite"]),
-            e=it_number(s["autori_distinti"]), f=it_number(s["subreddit_distinti"])))
-    lines += ["", "## Indicatori descrittivi sui dati puliti", ""]
+            e=it_number(s["autori_distinti"]), f=it_number(s["subreddit_distinti"]),
+            g=it_number(s["timestamp_distinti"]), h=it_number(s["testi_distinti"])))
+    lines += ["", "Valori distinti per campo prima della pulizia: `tables/<dataset>_distinct_values_before.csv`.", "",
+              "## Valori mancanti", ""]
+    for s in summaries:
+        lines.append(f"- **{s['dataset']}**: testi nulli {it_number(s['testi_null_originali'])}, testi vuoti o di soli spazi "
+                     f"{it_number(s['testi_vuoti_o_spazi_originali'])}, autori mancanti {it_number(s['autori_vuoti_originali'])}, "
+                     f"subreddit mancanti {it_number(s['subreddit_mancanti_originali'])}, timestamp non validi "
+                     f"{it_number(s['timestamp_non_validi'])}.")
+    lines += ["",
+              "Le righe senza testo o senza autore sono rimosse (colonna \"Altre righe rimosse\"): non contengono nulla da",
+              "analizzare o non si possono attribuire a un utente. Per questo nel dataset unsupervised il numero di autori",
+              "può scendere di qualche unità rispetto ai dati originali (autori che avevano solo commenti vuoti).",
+              "Un subreddit mancante non rende inutile il testo: quelle righe restano. Dettaglio: `tables/<dataset>_missing_and_blank.csv`.", "",
+              "## Duplicati", ""]
+    for s in summaries:
+        lines.append(f"- **{s['dataset']}**: {it_number(s['duplicati_esatti_rimossi'])} righe identiche in tutti i campi "
+                     f"({pct(s['duplicati_esatti_rimossi'], s['righe_originali'])}% delle righe), da "
+                     f"{it_number(s['duplicati_autori_coinvolti'])} autori; la riga più ripetuta compare "
+                     f"{it_number(s['duplicato_piu_ripetuto_occorrenze'])} volte (autore `{s['duplicato_piu_ripetuto_autore']}`).")
+    lines += ["",
+              "Righe identiche in autore, subreddit, timestamp e testo non possono essere commenti diversi: sono errori di",
+              "raccolta e vengono eliminate. I testi ripetuti con metadati diversi (" + it_number(sup["testi_ripetuti_su_righe_originali"]),
+              "nel supervised, " + it_number(uns["testi_ripetuti_su_righe_originali"]) + " nell'unsupervised, contando anche i duplicati",
+              "esatti) restano: frasi brevi come \"Thanks!\" possono essere scritte davvero da più persone o in momenti diversi.",
+              "Le righe più ripetute: `tables/<dataset>_top_exact_duplicates.csv`.", "",
+              "## Distribuzioni (dati puliti)", ""]
     for s in summaries:
         lines += [f"### {s['dataset'].capitalize()}", "",
-                  f"- Lunghezza media del testo: {it_number(s['lunghezza_media'])} caratteri.",
-                  f"- Lunghezza mediana: {it_number(s['lunghezza_mediana'])} caratteri.",
-                  f"- Commenti medi per autore: {it_number(s['commenti_per_autore_media'])}.",
-                  f"- Commenti mediani per autore: {it_number(s['commenti_per_autore_mediana'])}.",
                   f"- Intervallo dei dati (UTC): {s['data_inizio_utc']} — {s['data_fine_utc']}.",
-                  f"- Timestamp non validi: {it_number(s['timestamp_non_validi'])}.",
-                  f"- Commenti '[deleted]': {it_number(s['n_commenti_deleted'])}; '[removed]': {it_number(s['n_commenti_removed'])}.",
-                  f"- Quota dei commenti nei subreddit principali: {it_number(s['quota_commenti_top_subreddit_pct'])}%.", ""]
+                  f"- Lunghezza del testo: media {it_number(s['lunghezza_media'])} caratteri, mediana {it_number(s['lunghezza_mediana'])}, "
+                  f"99° percentile {it_number(s['lunghezza_p99'])}, massimo {it_number(s['lunghezza_max'])}. La media è "
+                  "circa il doppio della mediana: distribuzione asimmetrica con una coda lunga a destra, fatta di pochi "
+                  "commenti molto lunghi (`figures/" + s["dataset"] + "_length_histogram.png`, `figures/" + s["dataset"] + "_length_ecdf.png`).",
+                  f"- Commenti per autore: media {it_number(s['commenti_per_autore_media'])}, mediana {it_number(s['commenti_per_autore_mediana'])}, "
+                  f"99° percentile {it_number(s['commenti_per_autore_p99'])}, massimo {it_number(s['commenti_per_autore_max'])}. "
+                  f"L'autore più attivo scrive da solo il {it_number(s['autore_piu_attivo_quota_pct'])}% dei commenti: è un outlier "
+                  "[S2, p. 41] che pesa sulle statistiche per commento e, nelle sezioni successive, sulle rappresentazioni non "
+                  "normalizzate (`figures/" + s["dataset"] + "_authors_histogram.png`, `figures/" + s["dataset"] + "_authors_ecdf.png`).",
+                  f"- Subreddit: i primi {s['top_n_subreddit']} raccolgono il {it_number(s['quota_commenti_top_subreddit_pct'])}% dei commenti. "
+                  f"Il più grande è `{s['subreddit_piu_grande']}` con {it_number(s['subreddit_piu_grande_commenti'])} commenti di "
+                  f"{it_number(s['subreddit_piu_grande_autori'])} autori (`figures/" + s["dataset"] + "_top_subreddits.png`).",
+                  f"- Attività nel tempo: `figures/{s['dataset']}_daily_activity.png`, `figures/{s['dataset']}_hourly_activity.png` (ore UTC).",
+                  f"- Commenti '[deleted]': {it_number(s['n_commenti_deleted'])}; '[removed]': {it_number(s['n_commenti_removed'])} "
+                  "(rimossi nel preprocessing, punto 1.2: non contengono testo dell'autore).", ""]
     lines += ["## Classi supervisionate", "",
               f"- Utenti etichettati: {it_number(t['utenti_target'])}.",
               f"- Classe 0 (maschile): {it_number(t['utenti_classe_0'])} ({it_number(t['quota_classe_0_pct'])}%).",
               f"- Classe 1 (femminile): {it_number(t['utenti_classe_1'])} ({it_number(t['quota_classe_1_pct'])}%).",
-              "- Le etichette sono auto-dichiarate e non costituiscono una verifica indipendente dell'identità di genere.", "",
+              "- Le classi sono sbilanciate: nella Sezione 2 si usa la macro-F1 e la baseline della classe maggioritaria.",
+              "- Le etichette sono auto-dichiarate e non costituiscono una verifica indipendente dell'identità di genere.",
+              "- Grafici: `figures/gender_distribution.png`, `figures/comments_by_gender_boxplot.png`.", "",
               "## Controlli di integrità", "",
-              "| Controllo | Valore | Esito |", "|---|---:|---|" ]
+              "| Controllo | Valore | Esito |", "|---|---:|---|"]
     for c in checks:
         lines.append(f"| {c['controllo']} | {it_number(c['valore'])} | {c['esito']} |")
     lines += ["", "## Interpretazione e cautele", "",
-              "- I duplicati esatti sono eliminati; i testi identici con metadati differenti non sono automaticamente cancellati.",
-              "- La distribuzione dei commenti per autore può essere molto sbilanciata: non confondere percentuali per commento e per utente.",
+              "- Con autori così diversi per attività, le percentuali per commento e per utente non coincidono: i pochi autori",
+              "  molto attivi pesano molto sulle prime e nulla in più sulle seconde.",
               "- Negli istogrammi della lunghezza il 99° percentile è un limite **grafico**, mentre le ECDF includono tutti i dati.",
               "- I grafici temporali usano UTC, non l'ora locale.",
-              "- `[deleted]` e `[removed]` sono segnalati ma mantenuti: decidere e documentare una politica nella fase successiva.",
-              "- Il testo rimane originale anche per consentire una corretta analisi VADER nella fase Sentiment Analysis.",
-              "- L'EDA non stabilisce una soglia ottimale per modelli ML e non produce ancora vettori numerici.", "",
+              "- Il testo originale (`body`) resta disponibile per la sentiment analysis con VADER (punto 4.1a), che",
+              "  usa maiuscole, punteggiatura e negazioni.", "",
               "## File generati", "",
-              "- `tables/`: statistiche, frequenze, distribuzioni, controllo etichette e integrità.",
-              "- `figures/`: istogrammi, ECDF, subreddit, grafici temporali e confronto tra classi.",
-              "- `data_clean/`: dati ripuliti dai duplicati esatti (se l'esportazione è abilitata).", ""]
+              "- `tables/`: statistiche, frequenze, distribuzioni, controllo etichette e integrità (versionate).",
+              "- `figures/`: istogrammi, ECDF, subreddit, grafici temporali e confronto tra classi (versionate).",
+              "- `data_clean/`: dati ripuliti dai duplicati esatti; non versionata (i CSV sono esclusi da `.gitignore`),",
+              "  si rigenera con questo script.", ""]
     (out / "report_s1_1.md").write_text("\n".join(lines), encoding="utf-8")
 
 

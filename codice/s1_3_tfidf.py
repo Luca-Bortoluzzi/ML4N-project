@@ -16,19 +16,20 @@
 #
 # con $m$ = numero di documenti (utenti) e $\text{freq}(t, D)$ = numero di documenti che contengono $t$.
 # `TfidfVectorizer` di sklearn usa una variante diversa (idf + 1, smoothing, normalizzazione L2 delle righe),
-# quindi la TF-IDF si ottiene dalla BoW del script precedente, sullo stesso vocabolario ridotto.
+# quindi la TF-IDF si ottiene dalla BoW del script precedente, sullo stesso vocabolario ridotto, con la classe
+# `TfidfSlide` di `comune.py`: la stessa usata nella Sezione 2, cosi' la formula esiste in un solo punto.
 #
-# **Input**: `bow.npz`, `vocabolario.csv`, `utenti.csv` (da s1_3_bow.py). **Output**: `tfidf.npz`.
-
-from pathlib import Path
+# **Input**: `bow.npz`, `vocabolario.csv`, `utenti.csv` (da s1_3_bow.py).
+# **Output**: `tfidf.npz`, `vocabolario_idf.csv`, tabelle e `report_s1_3_tfidf.md` (punti 1.3c, 1.3d).
 
 import numpy as np
 import pandas as pd
 import seaborn as sns
 from scipy import sparse
 
-CARTELLA = Path(__file__).resolve().parent   # lo script sta in codice/
-OUT = CARTELLA / "risultati_sezione1" / "vettorizzazione"
+from comune import DIR_VETTORIZZAZIONE, TfidfSlide, md
+
+OUT = DIR_VETTORIZZAZIONE
 TAB = OUT / "tables"
 for f in (OUT / "bow.npz", OUT / "vocabolario.csv", OUT / "utenti.csv"):
     if not f.is_file():
@@ -61,15 +62,8 @@ print(f"BoW caricata: {X_bow.shape[0]:,} utenti × {X_bow.shape[1]:,} parole")
 
 # ## 1. Calcolo della TF-IDF (traccia 1.3c)
 
-def tfidf_slide(X: sparse.csr_matrix) -> tuple[sparse.csr_matrix, np.ndarray]:
-    """TF-IDF con la formula della slide 84: freq(t,d) * log(m / freq(t,D))."""
-    m = X.shape[0]
-    df_t = np.asarray((X > 0).sum(axis=0)).ravel()
-    idf = np.log(m / df_t)
-    return sparse.csr_matrix(X.multiply(idf)), idf
-
-
-X_tfidf, idf = tfidf_slide(X_bow)
+tfidf = TfidfSlide().fit(X_bow)            # freq(t,d) * log(m / freq(t,D)), slide 84
+X_tfidf, idf = tfidf.transform(X_bow), tfidf.idf_
 vocab_info["idf"] = idf
 
 print(f"TF-IDF: {X_tfidf.shape[0]:,} × {X_tfidf.shape[1]:,}, celle non nulle {X_tfidf.nnz:,} (BoW: {X_bow.nnz:,})")
@@ -130,17 +124,56 @@ massa = pd.DataFrame({
     "norma L2 riga TF-IDF": np.sqrt(np.asarray(X_tfidf.multiply(X_tfidf).sum(axis=1)).ravel()),
 })
 print("Correlazione di Spearman con il numero di token dell'utente:")
-display(massa.corr(method="spearman")["n_token"].drop("n_token").round(3))
+corr_massa = massa.corr(method="spearman")["n_token"].drop("n_token").round(3)
+display(corr_massa)
 
-# **✍️ Risposta 1.3d (da completare con i numeri sopra).** Punti da toccare:
-# - **BoW**: pesa ogni parola con la sua frequenza; in testa ci sono parole generiche usate da molti utenti.
-# - **TF-IDF**: moltiplica la frequenza per $\log(m/\text{freq}(t,D))$; le parole diffuse vengono penalizzate,
-#   quelle specifiche di un utente (argomenti, hobby, squadre, giochi) emergono.
-#   Una parola presente in tutti i documenti avrebbe peso nullo.
-# - **Sparsità**: identica (stesse celle non nulle): cambia il peso, non quali parole sono presenti.
-# - **Lunghezza**: con la formula della slide entrambe crescono con il numero di token dell'utente;
-#   è un effetto da ricordare per la PCA (s1_4_pca.py) e per la classificazione.
+# ## 3. Salvataggio e report (risposta 1.3d)
+# vocabolario.csv resta quello di s1_3_bow.py; l'idf va in un file a parte, cosi' rieseguire questo script
+# non riscrive l'output di un altro.
 
 sparse.save_npz(OUT / "tfidf.npz", X_tfidf)
-vocab_info.to_csv(OUT / "vocabolario.csv", index=False, encoding="utf-8")   # ora con la colonna idf
-print(f"Salvati in {OUT}: tfidf.npz, vocabolario.csv (con idf)")
+vocab_info.to_csv(OUT / "vocabolario_idf.csv", index=False, encoding="utf-8")
+
+i_min, i_max = int(np.argmin(idf)), int(np.argmax(idf))
+m = X_bow.shape[0]
+testo = f"""# ML4N Project 7 — Sezione 1.3c–d: TF-IDF e confronto con la BoW
+
+Script: `s1_3_tfidf.py`. Analisi esplorativa su tutti i {m:,} utenti (nella Sezione 2 l'idf si calcola sul solo training).
+
+## 1.3c — TF-IDF
+Formula delle slide [S3, p. 81; 3_DataPreProcessing, slide 84]: tf-idf(t, d) = freq(t, d) · log(m / freq(t, D)), con
+m = numero di documenti (utenti) e freq(t, D) = numero di documenti che contengono t. Si ottiene dalla BoW di
+`s1_3_bow.py` moltiplicando ogni colonna per il suo idf (classe `TfidfSlide` di `comune.py`, la stessa della Sezione 2).
+`TfidfVectorizer` di scikit-learn non è usato perché usa un idf diverso (ln((1+m)/(1+df)) + 1) e normalizza le righe.
+
+L'idf va da {idf[i_min]:.2f} (`{vocab[i_min]}`, la parola più diffusa rimasta, usata da {vocab_info['utenti'].iloc[i_min]:,} utenti)
+a {idf[i_max]:.2f} (parole presenti in {vocab_info['utenti'].iloc[i_max]:,} utenti). Una parola presente in tutti i documenti
+avrebbe idf = log 1 = 0.
+
+## 1.3d — Differenze tra BoW e TF-IDF
+La BoW descrive un utente con le parole che usa di più; la TF-IDF con le parole che lo distinguono dagli altri.
+La correlazione di Spearman tra la frequenza totale di una parola e il suo idf è {rho:.2f}: più una parola è usata,
+meno pesa nella TF-IDF.
+
+**Utenti di esempio** (prime 10 parole per peso):
+
+{md(confronto_utenti)}
+
+Nella BoW in testa ci sono parole generiche; nella TF-IDF emergono argomenti e nomi propri specifici dell'utente
+(la slide avverte che le parole più frequenti "are not always representative" [S3, p. 80]).
+
+**Sull'intera collezione** le differenze sono minori:
+- **stessa sparsità**: le celle non nulle sono le stesse ({X_bow.nnz:,} BoW, {X_tfidf.nnz:,} TF-IDF); cambia il peso, non quali
+  parole sono presenti;
+- **classifica globale simile**: sommando su tutti gli utenti, la somma è dominata dalle parole frequenti e dagli utenti
+  che scrivono molto (`tables/bow_vs_tfidf_top_globali.csv`):
+
+{md(top_globali.head(10))}
+
+- **nessuna normalizzazione per utente**: entrambe crescono con la quantità di testo. Spearman con il numero di token
+  dell'utente: {corr_massa['somma riga BoW']:.3f} per la somma della riga BoW, {corr_massa['norma L2 riga TF-IDF']:.3f} per la norma
+  della riga TF-IDF. Chi scrive molto ha vettori molto più grandi: l'effetto si vede nella PCA (1.4b) e nei modelli
+  basati sulle distanze (kNN, 2.2).
+"""
+(OUT / "report_s1_3_tfidf.md").write_text(testo, encoding="utf-8")
+print(f"Salvati in {OUT}: tfidf.npz, vocabolario_idf.csv, report_s1_3_tfidf.md")

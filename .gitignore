@@ -27,3 +27,12 @@ logs/
 !codice/risultati_sezione2/tables/*.csv
 !codice/risultati_sezione2/figures/*.png
 !codice/risultati_sezione2/classification_reports_default.txt
+
+# Pipeline candidate del 2.2c (ricreate da s2_2c_tuning.py, servono solo a s2_2_verifiche.py)
+codice/risultati_sezione2/tuning_candidate.joblib
+
+# Sezioni 3 e 4 (quando esisteranno): versionare solo tabelle e figure, come per le Sezioni 1 e 2
+!codice/risultati_sezione3/tables/*.csv
+!codice/risultati_sezione3/figures/*.png
+!codice/risultati_sezione4/tables/*.csv
+!codice/risultati_sezione4/figures/*.png

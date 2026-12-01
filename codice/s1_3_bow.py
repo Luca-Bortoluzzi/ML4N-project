@@ -17,14 +17,14 @@
 #   ECDF e percentili (*2_DataExploration*, lab_3). La traccia (1.4a) chiede di usare la BoW per identificarle.
 #
 # **Input**: `risultati_sezione1/preprocessing/supervised_preproc.csv` (da `s1_2_preprocessing.py`) e `target_supervised.csv`.
-# **Output** in `risultati_sezione1/vettorizzazione/`: `utenti.csv`, `bow.npz`, `vocabolario.csv`, figure e tabelle.
+# **Output** in `risultati_sezione1/vettorizzazione/`: `utenti.csv`, `bow.npz`, `vocabolario.csv`, figure, tabelle e
+# `report_s1_3_bow.md` (risposte ai punti 1.3a, 1.3b, 1.4a).
 #
 # > **Data leakage.** Qui tutto è calcolato sui 5.000 utenti perché è analisi esplorativa (Sezione 1).
 # > Nella Sezione 2 vettorizzazione e soglie andranno rifatte dentro una `Pipeline` addestrata solo sul training set
 # > (*7_ModelValidationSelection*: "Never train on validation").
 
 import time
-from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")  # grafici salvati su file (terminale del cluster)
@@ -35,10 +35,12 @@ import seaborn as sns
 from scipy import sparse
 from sklearn.feature_extraction.text import CountVectorizer
 
-CARTELLA = Path(__file__).resolve().parent   # lo script sta in codice/
-FILE_PREPROC = CARTELLA / "risultati_sezione1" / "preprocessing" / "supervised_preproc.csv"
-FILE_TARGET = CARTELLA / "target_supervised.csv"
-OUT = CARTELLA / "risultati_sezione1" / "vettorizzazione"
+# Percorsi, soglie (MIN_DF, MAX_DF), fasce e seme in un solo posto, condiviso con la Sezione 2
+from comune import (DIR_VETTORIZZAZIONE, FASCE, FILE_COMMENTI, FILE_TARGET, LIMITI_FASCE, MAX_DF, MIN_DF, SEED,
+                    md)
+
+FILE_PREPROC = FILE_COMMENTI
+OUT = DIR_VETTORIZZAZIONE
 FIG, TAB = OUT / "figures", OUT / "tables"
 for p in (FIG, TAB):
     p.mkdir(parents=True, exist_ok=True)
@@ -94,12 +96,18 @@ utenti = (commenti
                n_commenti=("clean_text", "size"),
                n_token=("n_token", "sum"))
           .reset_index()
-          .merge(target, on="author", how="inner", validate="one_to_one"))
-assert len(utenti) == target["author"].nunique(), "Alcuni autori del target non hanno commenti"
+          .merge(target, on="author", how="outer", validate="one_to_one", indicator=True))
+# Ogni autore con commenti deve avere un'etichetta e viceversa: un merge "inner" li scarterebbe senza avvisi
+solo_commenti = int((utenti["_merge"] == "left_only").sum())
+solo_target = int((utenti["_merge"] == "right_only").sum())
+if solo_commenti or solo_target:
+    raise ValueError(f"{solo_commenti} autori con commenti ma senza etichetta, {solo_target} etichette senza commenti: "
+                     "controllare s1_1_esplorazione.py (integrity_checks.csv)")
+utenti = utenti.drop(columns="_merge")
+utenti["gender"] = utenti["gender"].astype(int)
 del commenti
 
-FASCE = [0, 5, 20, 100, np.inf]
-utenti["fascia_commenti"] = pd.cut(utenti["n_commenti"], bins=FASCE, labels=["1-5", "6-20", "21-100", ">100"])
+utenti["fascia_commenti"] = pd.cut(utenti["n_commenti"], bins=LIMITI_FASCE, labels=FASCE)
 print(f"Utenti (documenti): {len(utenti):,} — documenti vuoti: {(utenti['n_token'] == 0).sum()}")
 
 # Fasce di commenti per utente: serviranno al punto **2.2d**.
@@ -156,8 +164,9 @@ ax.set_title("ECDF della document frequency (BoW, vocabolario completo)")
 salva_figura("ecdf_document_frequency")
 
 # Effetto delle due soglie: parole tenute e quota di occorrenze conservata
-candidati_min = [1, 2, 3, 5, 10, 20, 50, 100]
-candidati_max = [1.0, 0.9, 0.7, 0.5, 0.3]
+# i valori scelti in comune.py sono sempre tra i candidati, cosi' il report puo' citarli
+candidati_min = sorted({1, 2, 3, 5, 10, 20, 50, 100, MIN_DF})
+candidati_max = sorted({1.0, 0.9, 0.7, 0.5, 0.3, MAX_DF}, reverse=True)
 vocab_min = pd.DataFrame({
     "min_df (utenti)": candidati_min,
     "parole tenute": [int((df_t >= k).sum()) for k in candidati_min],
@@ -187,13 +196,11 @@ piu_diffuse = (pd.DataFrame({"parola": vocab_full, "utenti": df_t, "quota utenti
 salva_tabella(piu_diffuse, "parole_piu_diffuse")
 display(piu_diffuse)
 
-# **Scelta delle soglie.** I valori scelti (motivati nella relazione con le tabelle sopra: parole tenute,
+# **Scelta delle soglie.** I valori scelti (motivati nel report con le tabelle sopra: parole tenute,
 # occorrenze conservate, parole eliminate da `MAX_DF`) stanno in UN SOLO posto, `comune.py`,
-# cosi' Sezione 1 e Sezione 2 usano sempre gli stessi: MIN_DF = 10 utenti, MAX_DF = 0,7.
-# Nota: qui le soglie sono guardate su tutti i 5.000 utenti (analisi esplorativa). Nella Sezione 2 vengono
+# cosi' Sezione 1 e Sezione 2 usano sempre gli stessi (MIN_DF utenti, MAX_DF quota di utenti).
+# Nota: qui le soglie sono guardate su tutti gli utenti (analisi esplorativa). Nella Sezione 2 vengono
 # ri-stimate solo sul training dentro la Pipeline, e la grid search (s2_2c_tuning.py) prova anche altri valori.
-
-from comune import MAX_DF, MIN_DF   # MIN_DF: n. minimo di utenti; MAX_DF: quota massima di utenti
 
 bow = CountVectorizer(analyzer=str.split, min_df=MIN_DF, max_df=MAX_DF)
 X_bow = bow.fit_transform(utenti["doc"]).tocsr()
@@ -218,23 +225,19 @@ vocab_info = pd.DataFrame({"parola": vocab,
                            "utenti": np.asarray((X_bow > 0).sum(axis=0)).ravel(),
                            "occorrenze": np.asarray(X_bow.sum(axis=0)).ravel()})
 vocab_info["quota utenti [%]"] = (100 * vocab_info["utenti"] / m).round(2)
-fasce_diffusione = pd.cut(vocab_info["utenti"], bins=[MIN_DF - 1, 20, 100, 500, 1000, m],
-                          labels=[f"{MIN_DF}-20", "21-100", "101-500", "501-1000", f">1000"])
+limiti_diffusione = [MIN_DF - 1] + [b for b in (20, 100, 500, 1000) if MIN_DF - 1 < b < m] + [m]
+fasce_diffusione = pd.cut(vocab_info["utenti"], bins=limiti_diffusione,
+                          labels=[f"{a + 1}-{b}" for a, b in zip(limiti_diffusione[:-1], limiti_diffusione[1:])])
 esempi_attributi = (vocab_info.assign(fascia=fasce_diffusione)
                     .groupby("fascia", observed=True)
                     .apply(lambda g: pd.Series({"n. parole": len(g),
-                                                "esempi": ", ".join(g.sample(min(12, len(g)), random_state=42)["parola"])}),
+                                                "esempi": ", ".join(g.sample(min(12, len(g)), random_state=SEED)["parola"])}),
                            include_groups=False))
 salva_tabella(esempi_attributi, "attributi_mantenuti_esempi", index=True)
 with pd.option_context("display.max_colwidth", None):
     display(esempi_attributi)
 
-# **✍️ Risposta 1.4a (da completare con i numeri sopra).** Punti da toccare:
-# - la document frequency ha una coda lunghissima: circa metà delle parole compare in un solo utente;
-# - `MIN_DF` elimina la maggior parte del vocabolario ma una piccola parte delle occorrenze (tabella `vocab_min`);
-# - `MAX_DF` elimina poche parole, quelle usate da più del 70% degli utenti (elenco sopra), che non aiutano a
-#   distinguere gli utenti;
-# - risultato: vocabolario ridotto, stessa informazione utile, meno sparsità e meno rumore.
+# La risposta al punto 1.4a, con i numeri di questa esecuzione, e' in report_s1_3_bow.md (§5 qui sotto).
 
 # ## 4. Salvataggio per i script successivi
 
@@ -245,3 +248,74 @@ vocab_info.to_csv(OUT / "vocabolario.csv", index=False, encoding="utf-8")
 pd.DataFrame([{"MIN_DF": MIN_DF, "MAX_DF": MAX_DF, "vocabolario_completo": len(vocab_full),
                "vocabolario_ridotto": len(vocab)}]).to_csv(TAB / "soglie_scelte.csv", index=False)
 print(f"Salvati in {OUT}: utenti.csv, bow.npz ({X_bow.shape[0]:,} × {X_bow.shape[1]:,}), vocabolario.csv")
+
+# ## 5. Report (risposte ai punti 1.3a, 1.3b, 1.4a)
+
+riga_min = vocab_min.set_index("min_df (utenti)")
+vuoti_dopo = int((np.asarray(X_bow.sum(axis=1)).ravel() == 0).sum())
+quota_una = 100 * (df_t == 1).mean()
+occ_una = 100 * occ_t[df_t == 1].sum() / occ_t.sum()
+perc = dict(zip(tab_percentili["percentile"], tab_percentili["document frequency"]))
+oltre = vocab_min[vocab_min["min_df (utenti)"] > MIN_DF]
+testo_oltre = ", ".join(f"{r['occorrenze conservate [%]']:g}% con {r['min_df (utenti)']} utenti" for _, r in oltre.iterrows())
+testo = f"""# ML4N Project 7 — Sezione 1.3a–b e 1.4a: aggregazione per utente, Bag of Words, soglie sul vocabolario
+
+Script: `s1_3_bow.py`. Analisi esplorativa su tutti i {m:,} utenti: nella Sezione 2 vocabolario e soglie vengono
+ricalcolati sui soli utenti di training, dentro una Pipeline (7_ModelValidationSelection).
+
+## 1.3a — Aggregazione per utente
+Per la classificazione il campione è l'utente, perché l'etichetta è dell'utente: tutti i suoi commenti preprocessati
+sono uniti in un unico documento [S3, p. 39: l'aggregazione riduce i dati e li rende più stabili]. Un commento ha in
+mediana pochi token (report 1.2), un utente ne ha {desc_utenti.at['n_token', '50%']:,.0f} in mediana.
+I commenti vuoti dopo il preprocessing contano solo nel numero di commenti. Documenti: {len(utenti):,}, di cui
+{(utenti['n_token'] == 0).sum()} vuoti.
+
+Utenti per fascia di commenti (serviranno al punto 2.2d):
+
+{md(tab_fasce, index=True)}
+
+## 1.3b — Bag of Words
+`CountVectorizer(analyzer=str.split)`: il testo è già tokenizzato e ridotto a radici, quindi il vettorizzatore deve
+solo dividere sugli spazi. Peso "simple frequency": la cella (d, t) è il numero di occorrenze della parola t nel
+documento d [S3, pp. 77–80]. Matrice sparsa (CSR).
+
+{md(riepilogo)}
+
+## 1.4a — Soglie sul vocabolario
+Con il vocabolario completo ogni utente è un vettore in {len(vocab_full):,} dimensioni, quasi tutte nulle: è la
+maledizione della dimensionalità [S3, p. 46]. Si eliminano le feature irrilevanti [S3, p. 47] usando la document
+frequency (in quanti utenti compare una parola), calcolata dalla BoW.
+
+**Distribuzione.** La coda è lunghissima: il {quota_una:.0f}% delle parole compare in un solo utente ma vale solo
+l'{occ_una:.1f}% delle occorrenze; mediana {perc[50]:g} utente, 90° percentile {perc[90]:g}, 99° percentile {perc[99]:g}
+(`figures/ecdf_document_frequency.png`, `tables/document_frequency_percentili.csv`).
+
+{md(vocab_min)}
+
+{md(vocab_max)}
+
+Grafico: `figures/vocabolario_vs_soglie.png`.
+
+**Scelta: min_df = {MIN_DF} utenti.** Fino a {MIN_DF} utenti il vocabolario scende a {riga_min.at[MIN_DF, 'parole tenute']:,} parole
+({100 * (1 - riga_min.at[MIN_DF, 'parole tenute'] / len(vocab_full)):.0f}% in meno) mentre le occorrenze conservate sono ancora il
+{riga_min.at[MIN_DF, 'occorrenze conservate [%]']:g}%; oltre, si perde testo più in fretta ({testo_oltre}). Le parole tolte sono
+refusi, nomi propri, gergo di singole persone: una parola usata da meno di {MIN_DF} utenti su {m:,} descrive un
+individuo più che un gruppo. È un'ipotesi: la grid search del 2.2c prova anche altri valori di min_df in cross-validation.
+
+**Scelta: max_df = {MAX_DF}.** Elimina {len(eliminate_comuni)} parole ({', '.join(eliminate_comuni)}), presenti in più del
+{MAX_DF:.0%} degli utenti, che non distinguono nessuno. Soglie più basse toglierebbero molto più testo (tabella sopra),
+comprese parole con un significato; anche max_df è riprovato nella grid search del 2.2c.
+
+**Risultato.** {len(vocab):,} parole ({100 * len(vocab) / len(vocab_full):.1f}% del vocabolario) che conservano il
+{100 * X_bow.sum() / X_bow_full.sum():.1f}% delle occorrenze; sparsità da {riepilogo.iloc[0]['sparsità [%]']:.2f}% a
+{riepilogo.iloc[1]['sparsità [%]']:.2f}%. Utenti con documento vuoto dopo le soglie: {vuoti_dopo}. Le stesse soglie valgono
+per BoW e TF-IDF, che condividono il vocabolario. Esempi di parole tenute per fascia di diffusione:
+`tables/attributi_mantenuti_esempi.csv`.
+
+**Dichiarazione.** Le soglie sono state guardate su tutti gli utenti, compresi quelli che nella Sezione 2 diventano il
+test: è una piccola fuga di informazione nella scelta dei valori di partenza, non nel modello (che ricalcola
+vocabolario e idf sul solo training). L'effetto è limitato perché il 2.2c ri-sceglie min_df e max_df in
+cross-validation sul solo training [S7, p. 34].
+"""
+(OUT / "report_s1_3_bow.md").write_text(testo, encoding="utf-8")
+print(f"Report: {OUT / 'report_s1_3_bow.md'}")

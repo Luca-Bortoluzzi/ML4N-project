@@ -5,43 +5,50 @@
 Legge i CSV ORIGINALI (gli stessi della Sezione 1.1), ripete la pulizia di qualita'
 dei dati della Sezione 1.1 e applica preprocessing.preprocess() a ogni commento.
 
-Esecuzione (sul cluster, dalla cartella dello script):
+Riferimenti: rumore [S3, p. 18]; preprocessing dei documenti (document splitting, tokenizzazione, case
+normalization, stopword, stemming) [S3, pp. 71-76].
+
+Esecuzione (sul cluster, dalla cartella codice/):
     source ~/ml4n-env/bin/activate
-    python s1_2_preprocessing.py                                   # prova veloce (vedi N_RIGHE_TEST)
-    nohup python s1_2_preprocessing.py > log_s1_2.txt 2>&1 &      # dati completi
+    nohup python3 s1_2_preprocessing.py > log_s1_2.txt 2>&1 &          # dati completi
+    ML4N_RIGHE_TEST=5000 python3 s1_2_preprocessing.py                 # prova veloce sulle prime righe
 
 Output in CARTELLA_RISULTATI:
     supervised_preproc.csv, unsupervised_preproc.csv  -> dataset con colonne clean_text e n_token
                                                          (n_token = 0: commento vuoto dopo il preprocessing)
     riepilogo_preprocessing.csv                               -> conteggi da riportare nella relazione
     esempi_preprocessing_<dataset>.csv                        -> 30 esempi prima/dopo da controllare a mano
+    report_s1_2.md                                            -> risposte ai punti 1.2a-c
 """
 
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import time
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 from joblib import Parallel, delayed
 
-from preprocessing import SEGNAPOSTO_RIMOSSI, preprocess_many
+from comune import DIR_PREPROC, FILE_SUPERVISED, FILE_UNSUPERVISED, N_JOBS, SEED, md
+from preprocessing import MANTIENI_NEGAZIONI, SEGNAPOSTO_RIMOSSI, STOP_WORDS, preprocess, preprocess_many
 
 # ======================================================================
-# CONFIGURAZIONE — modificare solo qui
+# CONFIGURAZIONE — i percorsi e il seme stanno in comune.py
 # ======================================================================
-CARTELLA_DATI = Path(__file__).resolve().parent           # dove stanno i CSV originali
-FILE_SUPERVISED = CARTELLA_DATI / "data_supervised.csv"
-FILE_UNSUPERVISED = CARTELLA_DATI / "data_unsupervised.csv"
-CARTELLA_RISULTATI = CARTELLA_DATI / "risultati_sezione1" / "preprocessing"
+CARTELLA_RISULTATI = DIR_PREPROC
 
-N_RIGHE_TEST = None      # prova: legge solo le prime N righe. None = dataset completo
-N_JOBS = 16              # processi paralleli (il cluster ne ha molti; 1 = nessun parallelismo)
+# Prova: ML4N_RIGHE_TEST=N legge solo le prime N righe di ogni CSV. Non impostata = dataset completo
+# (run_all.sh rifiuta di partire se e' impostata).
+N_RIGHE_TEST = int(os.environ["ML4N_RIGHE_TEST"]) if os.environ.get("ML4N_RIGHE_TEST") else None
 DIMENSIONE_BLOCCO = 20_000
-SEED = 42
+ESEMPI_REPORT = [
+    "Haha you've got a legit source, no way I'm gonna argue with that.",
+    "&gt; quoted line\nCanadians being nice. We suck. [link](http://example.com/a.gif) u/someone",
+    "I don't think the café's résumé is playing well... 10/10 :)",
+]
 COLONNE = ["author", "subreddit", "created_utc", "body"]
 
 
@@ -130,6 +137,55 @@ def elabora(nome: str, path: Path, out: Path) -> dict:
     return stats
 
 
+def report(tab: pd.DataFrame, out: Path) -> None:
+    """report_s1_2.md: passi del preprocessing, scelte motivate e conteggi (punti 1.2a, 1.2b, 1.2c)."""
+    r = tab.set_index("dataset")
+    sup = r.loc["supervised"]
+    esempi = pd.DataFrame({"testo originale": ESEMPI_REPORT, "dopo il preprocessing": [preprocess(t) for t in ESEMPI_REPORT]})
+    risultati = pd.DataFrame({
+        "misura": ["commenti letti", "duplicati esatti rimossi", "righe senza testo o autore rimosse",
+                   "commenti [deleted]/[removed] rimossi", "commenti dopo la pulizia", "commenti vuoti dopo il preprocessing",
+                   "autori con soli commenti vuoti", "token totali", "radici distinte (vocabolario)",
+                   "token per commento non vuoto: media", "token per commento non vuoto: mediana"],
+        **{d: [r.at[d, c] for c in ["righe_lette", "duplicati_esatti_rimossi", "righe_senza_testo_o_autore",
+                                     "commenti_deleted_removed", "commenti_finali", "commenti_vuoti_dopo_preprocessing",
+                                     "autori_solo_commenti_vuoti", "token_totali", "vocabolario_stem_distinti",
+                                     "token_per_commento_media", "token_per_commento_mediana"]] for d in r.index}})
+    prova = f"\n> **PROVA su {N_RIGHE_TEST} righe per dataset: i numeri non sono quelli dei dati completi.**\n" if N_RIGHE_TEST else ""
+    testo = f"""# ML4N Project 7 — Sezione 1.2: pulizia e standardizzazione del testo
+{prova}
+Script: `s1_2_preprocessing.py`, funzioni in `preprocessing.py`. Si leggono i CSV originali, si ripete la pulizia
+del punto 1.1 (duplicati esatti, righe senza testo o autore), si tolgono i commenti `[deleted]` e `[removed]` (non
+contengono testo dell'autore) e si applica a ogni commento la sequenza di passi delle slide [S3, p. 71].
+
+## Passi (1.2a pulizia, 1.2b stopword, 1.2c stemming)
+| Passo | Cosa fa | Perché |
+|---|---|---|
+| 0. rumore | decodifica le entità HTML, toglie le righe citate (`>`), gli URL e le menzioni `u/nome`; dei link markdown tiene il testo; uniforma gli apostrofi | le citazioni sono parole di un altro utente; URL e nomi utente non sono testo e creerebbero migliaia di token unici [S3, p. 18] |
+| 1. document splitting | non applicato | ogni commento è già un documento breve [S3, p. 72] |
+| 2–3. tokenizzazione e minuscolo | minuscolo, accenti rimossi, contrazioni con apostrofo espanse (don't → do not), poi solo sequenze di lettere | forme diverse della stessa parola finiscono sullo stesso token [S3, pp. 73–75]; numeri, punteggiatura ed emoji sono esclusi per avere un vocabolario di parole |
+| 4. stopword | lista inglese di scikit-learn ({len(STOP_WORDS)} parole{', negazioni mantenute' if MANTIENI_NEGAZIONI else ', negazioni comprese'}), poi possessivo 's e token di una lettera | parole comuni con poco significato [S3, p. 76]; per la sentiment analysis (4.1a) le negazioni contano e VADER userà il testo originale |
+| 5. stemming | PorterStemmer di nltk | la traccia ammette stemming o lemmatizzazione: lo stemming è il passo delle slide [S3, p. 71], basato su regole e veloce su più di un milione di commenti; il prezzo sono radici poco leggibili (peopl, realli) |
+
+Limite: le contrazioni vengono espanse solo se scritte con l'apostrofo; "dont" o "isnt" restano token propri.
+
+## Esempi
+{md(esempi)}
+
+Altri 30 esempi per dataset, da controllare a mano: `esempi_preprocessing_<dataset>.csv`.
+
+## Risultati
+{md(risultati)}
+
+I commenti rimasti senza token (solo stopword, link o simboli) non vengono eliminati: {int(sup['autori_solo_commenti_vuoti'])} utenti
+supervised hanno solo commenti di questo tipo, e toglierli farebbe sparire la loro etichetta; nella Sezione 2 questi utenti
+hanno un vettore nullo. Un commento non vuoto ha in mediana {sup['token_per_commento_mediana']:g} token: troppo pochi per
+classificare il genere da un solo commento, ed è il motivo dell'aggregazione per utente del punto 1.3a.
+Tabella completa: `riepilogo_preprocessing.csv`.
+"""
+    (out / "report_s1_2.md").write_text(testo, encoding="utf-8")
+
+
 def main() -> int:
     out = CARTELLA_RISULTATI.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -150,7 +206,10 @@ def main() -> int:
     tab = pd.DataFrame(riepilogo)[cols]
     tab.to_csv(out / "riepilogo_preprocessing.csv", index=False, encoding="utf-8")
     log.info("Riepilogo:\n%s", tab.T.to_string(header=False))
-    log.info("FINE.")
+    if N_RIGHE_TEST:
+        log.warning("PROVA su %d righe: riepilogo e report NON rappresentano i dati completi", N_RIGHE_TEST)
+    report(tab, out)
+    log.info("FINE. Report: %s", out / "report_s1_2.md")
     return 0
 
 

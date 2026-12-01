@@ -3,15 +3,18 @@
 """ML4N Project 7 — Sezione 2.3a: shortcut analysis con le feature dei subreddit.
 
 Domanda della traccia: alcuni subreddit sono molto legati a un genere (AskMen, AskWomen, MakeupAddiction):
-bastano i subreddit in cui un utente scrive per indovinarne il genere?
+bastano i subreddit in cui un utente scrive per indovinarne il genere? E aggiunti al testo migliorano il modello?
 
 Feature: per ogni utente, un vettore con una colonna per subreddit; il valore e' la FRAZIONE dei suoi
 commenti scritti in quel subreddit (numero di commenti nel subreddit / numero totale di commenti).
 
 Confronto, con lo stesso split 80/20 e la stessa metrica (macro-F1) della Sezione 2:
-  A. solo testo:          la pipeline scelta nel punto 2.2c (pipeline_migliore.joblib, iperparametri invariati);
-  B. solo subreddit:      lo stesso modello (Linear SVM, class_weight = balanced) sulle frazioni dei subreddit;
-  C. testo + subreddit:   le due matrici affiancate, poi lo stesso modello.
+  A.  solo testo:                la pipeline scelta nel punto 2.2c (pipeline_migliore.joblib, iperparametri invariati);
+  A'. solo testo, standardizzato: la stessa parte di testo, poi StandardScaler e modello ritarato in CV con la
+                                 stessa griglia di C. E' il CONTROLLO di C: differisce da C solo per le feature dei
+                                 subreddit, quindi C - A' misura l'effetto dei subreddit, al netto di scala e tuning;
+  B.  solo subreddit:            lo stesso tipo di modello del 2.2c sulle frazioni dei subreddit;
+  C.  testo + subreddit:         le due matrici affiancate, standardizzate, poi lo stesso tipo di modello.
 
 Riferimenti alla teoria (S = pacco di slide, pagina del PDF; Note = note del corso):
   - Pipeline: tutto cio' che impara dai dati (elenco dei subreddit, vocabolario, idf, scala, modello) e'
@@ -28,21 +31,19 @@ Riferimenti alla teoria (S = pacco di slide, pagina del PDF; Note = note del cor
     [Note p. 26] senza sottrarre la media (with_mean=False): sottrarla renderebbe densa la matrice sparsa, e per
     un modello lineare con intercetta lo spostamento finisce nell'intercetta, perche'
     w.(x - mu)/sigma + b = w.x/sigma + (b - w.mu/sigma) [Note p. 47] (liblinear regolarizza anche l'intercetta,
-    quindi l'equivalenza e' quasi esatta, non esatta). La normalizzazione min-max (MaxAbsScaler) e' scartata perche' sensibile agli outlier
-    [S3 p. 56]: qui il massimo di molte parole viene da un solo utente con 19.534 commenti;
+    quindi l'equivalenza e' quasi esatta, non esatta). La normalizzazione min-max (MaxAbsScaler) e' scartata perche'
+    sensibile agli outlier [S3 p. 56]: qui il massimo di molte parole viene da un solo utente con 19.534 commenti;
   - per "solo subreddit" le frazioni hanno gia' la stessa unita' di misura: standardizzare o no e' un
     iperparametro del preprocessing, scelto in CV [S8 p. 35];
-  - il peso bilanciato delle classi (class_weight = balanced) e' quello della pipeline del 2.2c: ogni classe
-    pesa allo stesso modo nella loss, come nella macro-F1 [S8 p. 20].
+  - il peso delle classi (class_weight) e' quello della pipeline del 2.2c [S8 p. 20].
 
 Esecuzione, dalla cartella codice/ (dopo s2_2c_tuning.py):
-    python s2_3a_subreddit.py
+    python3 s2_3a_subreddit.py
 """
 
 from __future__ import annotations
 
 import logging
-import sys
 import time
 
 import joblib
@@ -56,27 +57,27 @@ from sklearn.base import BaseEstimator, TransformerMixin, clone
 from sklearn.compose import ColumnTransformer
 from sklearn.feature_extraction.text import CountVectorizer
 from sklearn.metrics import accuracy_score, f1_score
-from sklearn.model_selection import GridSearchCV, StratifiedKFold, cross_validate
+from sklearn.model_selection import GridSearchCV, cross_validate
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
-from sklearn.svm import LinearSVC
 
-from comune import FASCE, FILE_COMMENTI, RISULTATI, SEED, carica_split
+from comune import (FASCE, FIG, FILE_COMMENTI, FILE_MODELLO, N_JOBS, RISULTATI, SEED, TAB, carica_split,
+                    configura_log, controlla_convergenza, crea_cv, esegui, md)
 
-TAB, FIG = RISULTATI / "tables", RISULTATI / "figures"
-FILE_MODELLO = RISULTATI / "pipeline_migliore.joblib"
-CV = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
-N_JOBS = -1
+CV = crea_cv()
 # Scala logaritmica [S8 p. 38]. Le frazioni non standardizzate rendono meglio con C ~ 1, quelle standardizzate
 # con C molto piccoli: la griglia copre entrambe e il migliore non deve cadere sul bordo.
 GRIGLIA_C_SUBREDDIT = [1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1, 10]
 GRIGLIA_C_ENTRAMBI = [1e-6, 1e-5, 1e-4, 1e-3, 1e-2]
-GRIGLIA_MIN_UTENTI = [2, 5, 10]
+GRIGLIA_K = [11, 21, 51, 101, 201]                  # se il 2.2c avesse scelto il kNN
+# min_utenti = 1 tiene ogni subreddit del training; 20 il doppio di MIN_DF: la griglia non deve finire sul bordo
+GRIGLIA_MIN_UTENTI = [1, 2, 5, 10, 20]
 GRIGLIA_SCALA = ["passthrough", StandardScaler(with_mean=False)]    # solo per "solo subreddit"
 # Con le frazioni standardizzate e C grande liblinear converge lentamente (fino a ~35.000 iterazioni):
 # il limite e' alto perche' ogni configurazione confrontata deve essere arrivata a convergenza [S9 p. 22]
 MAX_ITER = 100_000
 N_PESI = 15               # subreddit con peso maggiore verso ciascuna classe
+SENZA_SUBREDDIT = "__senza_subreddit__"            # token esplicito per i commenti senza subreddit
 log = logging.getLogger("ML4N")
 
 
@@ -108,31 +109,56 @@ class FrazioniSubreddit(BaseEstimator, TransformerMixin):
 def aggiungi_subreddit(train: pd.DataFrame, test: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     """Per ogni utente, la colonna `subreddit_doc`: i subreddit dei suoi commenti, uno per commento."""
     commenti = pd.read_csv(FILE_COMMENTI, keep_default_na=False, usecols=["author", "subreddit"])
+    vuoti = int((commenti["subreddit"] == "").sum())
+    if vuoti:
+        log.warning("%d commenti senza subreddit: contano come '%s'", vuoti, SENZA_SUBREDDIT)
+    commenti["subreddit"] = commenti["subreddit"].replace("", SENZA_SUBREDDIT)
     doc = commenti.groupby("author")["subreddit"].apply(" ".join).rename("subreddit_doc")
     n = commenti.groupby("author").size().rename("n_commenti_sub")
-    for df in (train, test):
-        df["subreddit_doc"] = df["author"].map(doc).fillna("")
-        diversi = (df["author"].map(n) != df["n_commenti"]).sum()
-        if diversi:
-            log.warning("%d utenti con numero di commenti diverso tra utenti.csv e supervised_preproc.csv", diversi)
+    for nome, df in (("training", train), ("test", test)):
+        df["subreddit_doc"] = df["author"].map(doc)
+        mancanti = int(df["subreddit_doc"].isna().sum())
+        diversi = int((df["author"].map(n) != df["n_commenti"]).sum())
+        if mancanti or diversi:
+            raise ValueError(f"{nome}: {mancanti} utenti senza commenti e {diversi} con un numero di commenti diverso "
+                             "tra utenti.csv e supervised_preproc.csv: rieseguire la Sezione 1")
     return train, test
 
 
-def pipeline_testo(base: Pipeline) -> Pipeline:
-    """La pipeline del 2.2c, non addestrata, con gli stessi iperparametri."""
-    return clone(base)
+def modello_base(base: Pipeline):
+    """Lo stesso tipo di modello della pipeline del 2.2c (stesso class_weight), con max_iter alto se iterativo."""
+    m = clone(base.named_steps["modello"])
+    if "max_iter" in m.get_params():
+        m.set_params(max_iter=MAX_ITER)
+    if "random_state" in m.get_params():
+        m.set_params(random_state=SEED)
+    return m
 
 
-def pipeline_subreddit() -> Pipeline:
-    return Pipeline([("subreddit", FrazioniSubreddit()), ("scala", "passthrough"),
-                     ("modello", LinearSVC(class_weight="balanced", max_iter=MAX_ITER, random_state=SEED))])
+def griglia_modello(m, griglia_c: list) -> dict:
+    """C per i modelli lineari, k per il kNN: l'iperparametro di regolarizzazione si ritara in ogni scenario."""
+    return {"modello__C": griglia_c} if "C" in m.get_params() else {"modello__n_neighbors": GRIGLIA_K}
+
+
+def pipeline_subreddit(base: Pipeline) -> Pipeline:
+    return Pipeline([("subreddit", FrazioniSubreddit()), ("scala", "passthrough"), ("modello", modello_base(base))])
+
+
+def parte_testo(base: Pipeline) -> Pipeline:
+    return Pipeline([(nome, clone(passo)) for nome, passo in base.steps[:-1]])     # BoW + TF-IDF del 2.2c
+
+
+def pipeline_testo_scalato(base: Pipeline) -> Pipeline:
+    return Pipeline([("feature", ColumnTransformer([("testo", parte_testo(base), "doc")], sparse_threshold=1.0)),
+                     ("scala", StandardScaler(with_mean=False)), ("modello", modello_base(base))])
 
 
 def pipeline_entrambi(base: Pipeline) -> Pipeline:
-    testo = Pipeline([(nome, clone(passo)) for nome, passo in base.steps[:-1]])     # BoW + TF-IDF del 2.2c
-    feature = ColumnTransformer([("testo", testo, "doc"), ("subreddit", FrazioniSubreddit(), "subreddit_doc")])
-    return Pipeline([("feature", feature), ("scala", StandardScaler(with_mean=False)),
-                     ("modello", LinearSVC(class_weight="balanced", max_iter=MAX_ITER, random_state=SEED))])
+    # sparse_threshold=1.0: l'uscita resta sparsa qualunque sia la densita' (con il default 0,3 potrebbe diventare
+    # densa in alcuni fold e non in altri)
+    feature = ColumnTransformer([("testo", parte_testo(base), "doc"),
+                                 ("subreddit", FrazioniSubreddit(), "subreddit_doc")], sparse_threshold=1.0)
+    return Pipeline([("feature", feature), ("scala", StandardScaler(with_mean=False)), ("modello", modello_base(base))])
 
 
 def valuta(nome: str, pipe: Pipeline, colonne, train, test, cv_media: float, cv_std: float, param: str) -> dict:
@@ -143,20 +169,19 @@ def valuta(nome: str, pipe: Pipeline, colonne, train, test, cv_media: float, cv_
     tempo = time.perf_counter() - t0
     pred = pipe.predict(Xte)
     test[f"pred_{nome}"] = pred
-    modello = pipe.named_steps["modello"]
-    iterazioni = int(np.max(modello.n_iter_))
     y = test["gender"]
     return {"feature": nome, "iperparametri": param, "macro-F1 CV": round(cv_media, 4), "dev. std CV": round(cv_std, 4),
             "macro-F1 training": round(f1_score(train["gender"], pipe.predict(Xtr), average="macro"), 4),
             "macro-F1 test": round(f1_score(y, pred, average="macro"), 4),
             "accuracy test": round(accuracy_score(y, pred), 4),
             "F1 femminile test": round(f1_score(y, pred, pos_label=1), 4),
-            "tempo training [s]": round(tempo, 2), "iterazioni": iterazioni,
-            "converge": "si'" if iterazioni < modello.max_iter else "NO"}
+            "tempo training [s]": round(tempo, 2),
+            "converge": controlla_convergenza(pipe.named_steps["modello"], nome)}
 
 
 def cerca(nome: str, pipe: Pipeline, griglia: dict, X, y) -> GridSearchCV:
-    gs = GridSearchCV(pipe, griglia, scoring="f1_macro", cv=CV, n_jobs=N_JOBS, return_train_score=True)
+    gs = GridSearchCV(pipe, griglia, scoring="f1_macro", cv=CV, n_jobs=N_JOBS, return_train_score=True,
+                      error_score="raise")
     gs.fit(X, y)
     i = gs.best_index_
     log.info("%s: migliori %s, macro-F1 CV %.4f ± %.4f", nome, gs.best_params_,
@@ -167,17 +192,27 @@ def cerca(nome: str, pipe: Pipeline, griglia: dict, X, y) -> GridSearchCV:
     tab["macro-F1 training"] = gs.cv_results_["mean_train_score"].round(4)
     tab = tab.astype(str)
     tab.to_csv(TAB / f"subreddit_cv_{nome}.csv", index=False)
-    # Se il migliore e' sul bordo della griglia di C, la griglia va allargata
-    c = gs.best_params_["modello__C"]
-    if c in (min(griglia["modello__C"]), max(griglia["modello__C"])):
-        log.warning("%s: il C migliore (%g) e' sul bordo della griglia: allargarla", nome, c)
+    # Un iperparametro numerico migliore sul bordo della griglia suggerisce di allargarla
+    for p, valori in griglia.items():
+        numerici = [v for v in valori if isinstance(v, (int, float))]
+        if len(numerici) == len(valori) and gs.best_params_[p] in (min(numerici), max(numerici)):
+            log.warning("%s: il migliore %s = %g e' sul bordo della griglia %s", nome, p, gs.best_params_[p], numerici)
     return gs
+
+
+def descrivi(gs: GridSearchCV) -> str:
+    return ", ".join(f"{k.split('__')[-1]} = {'standardizzate' if k == 'scala' and v != 'passthrough' else 'non standardizzate' if k == 'scala' else format(v, 'g') if isinstance(v, float) else v}"
+                     for k, v in gs.best_params_.items())
 
 
 def pesi_subreddit(pipe: Pipeline) -> pd.DataFrame:
     """Subreddit con il peso maggiore verso 'femminile' (positivo) e verso 'maschile' (negativo)."""
+    modello = pipe.named_steps["modello"]
+    if not hasattr(modello, "coef_"):
+        log.warning("Il modello %s non ha pesi (coef_): tabella dei subreddit non calcolata", type(modello).__name__)
+        return pd.DataFrame(columns=["verso", "subreddit", "peso"])
     nomi = pipe.named_steps["subreddit"].get_feature_names_out()
-    w = pipe.named_steps["modello"].coef_.ravel()
+    w = modello.coef_.ravel()
     ordine = np.argsort(w)
     righe = [{"verso": "femminile", "subreddit": nomi[i], "peso": round(float(w[i]), 3)} for i in ordine[::-1][:N_PESI]]
     righe += [{"verso": "maschile", "subreddit": nomi[i], "peso": round(float(w[i]), 3)} for i in ordine[:N_PESI]]
@@ -190,52 +225,79 @@ def per_fascia(test: pd.DataFrame, nomi: list[str]) -> pd.DataFrame:
         g = test if f == "tutti" else test[test["fascia_commenti"].astype(str) == f]
         riga = {"fascia": f, "utenti": len(g), "femminile": int(g["gender"].sum())}
         for n in nomi:
-            riga[f"macro-F1 {n}"] = round(f1_score(g["gender"], g[f"pred_{n}"], average="macro"), 3)
+            riga[f"macro-F1 {n}"] = round(f1_score(g["gender"], g[f"pred_{n}"], average="macro", zero_division=0), 3)
         righe.append(riga)
     return pd.DataFrame(righe)
 
 
-def grafico(fasce: pd.DataFrame, nomi: list[str]) -> None:
+def grafico(fasce: pd.DataFrame, nomi: list[str], titolo_modello: str) -> None:
     t = fasce
     x = np.arange(len(t))
     larg = 0.8 / len(nomi)
-    colori = ["#2f6fd6", "#eb6834", "#1baa7a"]
-    fig, ax = plt.subplots(figsize=(9, 4.5))
+    colori = ["#2f6fd6", "#9aa5b1", "#eb6834", "#1baa7a"]
+    fig, ax = plt.subplots(figsize=(10, 4.5))
     for k, (n, c) in enumerate(zip(nomi, colori)):
         v = t[f"macro-F1 {n}"].to_numpy()
         ax.bar(x + (k - (len(nomi) - 1) / 2) * larg, v, width=larg * 0.92, color=c, label=n)
         for xi, vi in zip(x, v):
             ax.annotate(f"{vi:.2f}", (xi + (k - (len(nomi) - 1) / 2) * larg, vi), xytext=(0, 2),
-                        textcoords="offset points", ha="center", fontsize=7.5)
+                        textcoords="offset points", ha="center", fontsize=7)
     ax.set_xticks(x, [f"{f}\n(n={u}, F={nf})" for f, u, nf in zip(t["fascia"], t["utenti"], t["femminile"])])
     ax.set_ylim(0.3, 1.0); ax.grid(axis="y", alpha=0.3)
     ax.set_xlabel("Commenti per utente (utenti di test)"); ax.set_ylabel("macro-F1 sul test")
-    ax.set_title("Testo, subreddit o entrambi? (Linear SVM, class_weight = balanced)")
-    ax.legend(loc="upper left", fontsize=9)
+    ax.set_title(f"Testo, subreddit o entrambi? ({titolo_modello})")
+    ax.legend(loc="upper left", fontsize=8.5)
     plt.tight_layout()
     plt.savefig(FIG / "subreddit_confronto.png", dpi=150, bbox_inches="tight")
     plt.close()
 
 
-def md(df: pd.DataFrame) -> str:
-    """Tabella Markdown senza dipendenze esterne (to_markdown richiederebbe il pacchetto tabulate)."""
-    righe = ["| " + " | ".join(map(str, df.columns)) + " |", "|" + "---|" * len(df.columns)]
-    righe += ["| " + " | ".join(map(str, r)) + " |" for r in df.itertuples(index=False)]
+def conclusioni(c: pd.DataFrame, fasce: pd.DataFrame) -> str:
+    r = c.set_index("feature")
+    a, a2, b, e = r.loc["solo testo"], r.loc["solo testo, standardizzato"], r.loc["solo subreddit"], r.loc["testo + subreddit"]
+
+    def confronto(x, y) -> str:
+        d_cv, d_te = x["macro-F1 CV"] - y["macro-F1 CV"], x["macro-F1 test"] - y["macro-F1 test"]
+        soglia = max(x["dev. std CV"], y["dev. std CV"])
+        giudizio = ("oltre la dev. std tra i fold" if abs(d_cv) > soglia else "entro la dev. std tra i fold: non distinguibili")
+        return f"CV {d_cv:+.3f}, test {d_te:+.3f} ({giudizio}, dev. std fino a {soglia:.3f})"
+
+    righe = [
+        f"- **Solo subreddit contro solo testo**: macro-F1 test {b['macro-F1 test']:.3f} contro {a['macro-F1 test']:.3f}; "
+        f"{confronto(b, a)}. I subreddit da soli sono quindi "
+        + ("quasi altrettanto informativi del testo" if abs(b["macro-F1 CV"] - a["macro-F1 CV"]) <= max(a["dev. std CV"], b["dev. std CV"]) * 2
+           else ("più informativi del testo" if b["macro-F1 CV"] > a["macro-F1 CV"] else "meno informativi del testo"))
+        + ": dove un utente scrive dice molto sul suo genere.",
+        f"- **Testo + subreddit contro solo testo standardizzato** (stessa scala e stesso tuning, cambia solo l'aggiunta "
+        f"dei subreddit): {confronto(e, a2)}. "
+        + ("Aggiungere i subreddit **migliora** il modello." if e["macro-F1 CV"] - a2["macro-F1 CV"] > max(e["dev. std CV"], a2["dev. std CV"])
+           else "Il miglioramento, se c'è, è **piccolo rispetto alla variabilità**: va descritto come \"migliora leggermente\"."),
+        f"- Rispetto alla pipeline del 2.2c invariata (solo testo): {confronto(e, a)}. Questa differenza mescola l'effetto "
+        "dei subreddit con quello della standardizzazione e del nuovo tuning, per questo il confronto principale è il "
+        "precedente.",
+    ]
+    f15 = fasce[fasce["fascia"] == FASCE[0]].iloc[0]
+    righe.append(f"- Con pochi commenti ({FASCE[0]}) i subreddit da soli danno {f15['macro-F1 solo subreddit']:.3f} contro "
+                 f"{f15['macro-F1 solo testo']:.3f} del testo ({int(f15['femminile'])} utenti femminili nella fascia): "
+                 "quando il testo è poco, anche un solo subreddit porta informazione.")
+    righe.append("- I subreddit con il peso maggiore (tabella sotto) descrivono la popolazione di questo campione di "
+                 "Reddit, non regole generali: un subreddit tematico (tecnologia, sport, un paese) pesa verso un genere "
+                 "solo perché nel training è frequentato soprattutto da quel genere. È la scorciatoia che il punto 2.3b "
+                 "prova a togliere.")
     return "\n".join(righe)
 
 
 def main() -> int:
     for p in (TAB, FIG):
         p.mkdir(parents=True, exist_ok=True)
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)s | %(message)s",
-                        handlers=[logging.StreamHandler(sys.stdout),
-                                  logging.FileHandler(RISULTATI / "esecuzione_s2_3a.log", encoding="utf-8")])
-    pd.set_option("display.width", 240); pd.set_option("display.max_columns", None)
+    configura_log("s2_3a")
 
     if not FILE_MODELLO.is_file():
         raise FileNotFoundError(f"Manca {FILE_MODELLO}: eseguire prima s2_2c_tuning.py")
     base = joblib.load(FILE_MODELLO)          # serve solo per copiare gli iperparametri (clone = non addestrata)
     log.info("Pipeline del 2.2c: %s", [(n, p) for n, p in base.steps])
+    m = modello_base(base)
+    nome_modello = type(m).__name__ + (f", class_weight = {m.class_weight}" if "class_weight" in m.get_params() else "")
 
     train, test = carica_split()
     train, test = aggiungi_subreddit(train, test)
@@ -244,30 +306,34 @@ def main() -> int:
     log.info("Utenti: %d training, %d test; subreddit distinti nel training: %d", len(train), len(test), n_sub)
 
     # A. solo testo: stessi iperparametri del 2.2c, CV ripetuta con gli stessi fold per avere media e dev. std
-    cv_a = cross_validate(pipeline_testo(base), train["doc"], y, scoring="f1_macro", cv=CV, n_jobs=N_JOBS)
-    righe = [valuta("solo testo", pipeline_testo(base), "doc", train, test,
+    cv_a = cross_validate(clone(base), train["doc"], y, scoring="f1_macro", cv=CV, n_jobs=N_JOBS, error_score="raise")
+    righe = [valuta("solo testo", clone(base), "doc", train, test,
                     cv_a["test_score"].mean(), cv_a["test_score"].std(), "come nel 2.2c")]
 
+    # A'. solo testo standardizzato, modello ritarato: controllo per C
+    gs_a2 = cerca("solo_testo_standardizzato", pipeline_testo_scalato(base), griglia_modello(m, GRIGLIA_C_ENTRAMBI),
+                  train[["doc"]], y)
+    i = gs_a2.best_index_
+    righe.append(valuta("solo testo, standardizzato", clone(gs_a2.best_estimator_), ["doc"], train, test,
+                        gs_a2.cv_results_["mean_test_score"][i], gs_a2.cv_results_["std_test_score"][i], descrivi(gs_a2)))
+
     # B. solo subreddit
-    gs_b = cerca("solo_subreddit", pipeline_subreddit(),
-                 {"subreddit__min_utenti": GRIGLIA_MIN_UTENTI, "scala": GRIGLIA_SCALA, "modello__C": GRIGLIA_C_SUBREDDIT},
+    gs_b = cerca("solo_subreddit", pipeline_subreddit(base),
+                 {"subreddit__min_utenti": GRIGLIA_MIN_UTENTI, "scala": GRIGLIA_SCALA,
+                  **griglia_modello(m, GRIGLIA_C_SUBREDDIT)},
                  train["subreddit_doc"], y)
     i = gs_b.best_index_
     pipe_b = gs_b.best_estimator_
     righe.append(valuta("solo subreddit", clone(pipe_b), "subreddit_doc", train, test,
-                        gs_b.cv_results_["mean_test_score"][i], gs_b.cv_results_["std_test_score"][i],
-                        f"min_utenti = {gs_b.best_params_['subreddit__min_utenti']}, C = {gs_b.best_params_['modello__C']:g}, "
-                        f"{'standardizzate' if gs_b.best_params_['scala'] != 'passthrough' else 'non standardizzate'}"))
+                        gs_b.cv_results_["mean_test_score"][i], gs_b.cv_results_["std_test_score"][i], descrivi(gs_b)))
 
     # C. testo + subreddit
     gs_c = cerca("testo_e_subreddit", pipeline_entrambi(base),
-                 {"feature__subreddit__min_utenti": GRIGLIA_MIN_UTENTI, "modello__C": GRIGLIA_C_ENTRAMBI},
+                 {"feature__subreddit__min_utenti": GRIGLIA_MIN_UTENTI, **griglia_modello(m, GRIGLIA_C_ENTRAMBI)},
                  train[["doc", "subreddit_doc"]], y)
     i = gs_c.best_index_
     righe.append(valuta("testo + subreddit", clone(gs_c.best_estimator_), ["doc", "subreddit_doc"], train, test,
-                        gs_c.cv_results_["mean_test_score"][i], gs_c.cv_results_["std_test_score"][i],
-                        f"min_utenti = {gs_c.best_params_['feature__subreddit__min_utenti']}, "
-                        f"C = {gs_c.best_params_['modello__C']:g}"))
+                        gs_c.cv_results_["mean_test_score"][i], gs_c.cv_results_["std_test_score"][i], descrivi(gs_c)))
 
     confronto = pd.DataFrame(righe)
     confronto.to_csv(TAB / "subreddit_confronto.csv", index=False)
@@ -279,10 +345,10 @@ def main() -> int:
 
     pesi = pesi_subreddit(pipe_b)
     pesi.to_csv(TAB / "subreddit_pesi.csv", index=False)
-    nomi = ["solo testo", "solo subreddit", "testo + subreddit"]
+    nomi = ["solo testo", "solo testo, standardizzato", "solo subreddit", "testo + subreddit"]
     fasce = per_fascia(test, nomi)
     fasce.to_csv(TAB / "subreddit_per_fascia.csv", index=False)
-    grafico(fasce, nomi)
+    grafico(fasce, nomi, nome_modello)
 
     log.info("\n%s", confronto.to_string(index=False))
     log.info("\n%s", fasce.to_string(index=False))
@@ -294,11 +360,15 @@ Feature: per ogni utente, la frazione dei suoi commenti scritta in ciascun subre
 con almeno `min_utenti` utenti di training (scelto in CV). Subreddit distinti nel training: {n_sub:,}; colonne
 del modello "solo subreddit": {n_colonne:,}. Utenti di test senza nessun subreddit tenuto: {vuoti}.
 
-Modello: Linear SVM con class_weight = balanced, come la pipeline scelta nel punto 2.2c. Per "solo subreddit"
-e "testo + subreddit" C e min_utenti (e per "solo subreddit" anche la standardizzazione) sono scelti con CV a 5
-fold sul training (macro-F1, configurazione con la validazione migliore). In "testo + subreddit" la parte di testo
-usa gli iperparametri del 2.2c e tutte le colonne sono standardizzate (StandardScaler, with_mean=False), perche'
-TF-IDF e frazioni hanno scale diverse. Il test e' usato una sola volta per pipeline.
+Modello: lo stesso tipo della pipeline scelta nel punto 2.2c ({nome_modello}). Per "solo testo, standardizzato",
+"solo subreddit" e "testo + subreddit" l'iperparametro di regolarizzazione e min_utenti (e per "solo subreddit"
+anche la standardizzazione) sono scelti con CV a 5 fold sul training (macro-F1, configurazione con la validazione
+migliore). Dove testo e subreddit compaiono insieme tutte le colonne sono standardizzate (StandardScaler,
+with_mean=False), perché TF-IDF e frazioni hanno scale diverse; "solo testo, standardizzato" fa lo stesso senza
+i subreddit ed è il controllo di "testo + subreddit". Il test è usato una sola volta per pipeline.
+
+## Risposta
+{conclusioni(confronto, fasce)}
 
 ## Confronto
 {md(confronto)}
@@ -306,10 +376,14 @@ TF-IDF e frazioni hanno scale diverse. Il test e' usato una sola volta per pipel
 ## Per numero di commenti (test)
 {md(fasce)}
 
+Grafico: `figures/subreddit_confronto.png`.
+
 ## Subreddit con il peso maggiore (modello "solo subreddit")
 {md(pesi)}
 
-Grafico: `figures/subreddit_confronto.png`. Griglie complete: `tables/subreddit_cv_*.csv`.
+Tabelle: `tables/subreddit_confronto.csv`, `tables/subreddit_per_fascia.csv`, `tables/subreddit_pesi.csv`; griglie
+complete: `tables/subreddit_cv_solo_testo_standardizzato.csv`, `tables/subreddit_cv_solo_subreddit.csv`,
+`tables/subreddit_cv_testo_e_subreddit.csv`.
 """
     (RISULTATI / "report_s2_3a.md").write_text(testo, encoding="utf-8")
     log.info("Report: %s", RISULTATI / "report_s2_3a.md")
@@ -317,4 +391,4 @@ Grafico: `figures/subreddit_confronto.png`. Griglie complete: `tables/subreddit_
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    esegui(main, "Sezione 2.3a")

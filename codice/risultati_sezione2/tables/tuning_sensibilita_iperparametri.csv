@@ -1,0 +1,16 @@
+modello,iperparametro,migliore macro-F1 CV per valore,ampiezza,dev. std della migliore,conta?
+Logistic Regression,rappresentazione,"BoW: 0.7505, TF-IDF: 0.7782",0.0277,0.0129,si'
+Logistic Regression,min_df,"5: 0.7782, 10: 0.7772, 20: 0.7740",0.0042,0.0129,entro il rumore
+Logistic Regression,max_df,"0.5: 0.7774, 0.7: 0.7782, 1.0: 0.7782",0.0008,0.0129,entro il rumore
+Logistic Regression,C,"1e-05: 0.7455, 0.0001: 0.7782, 0.001: 0.7743, 0.01: 0.7614, 0.1: 0.7375, 1.0: 0.7206, 10.0: 0.7240, 100.0: 0.7432",0.0576,0.0129,si'
+Logistic Regression,class_weight,"balanced: 0.7782, nessuno: 0.7432",0.035,0.0129,si'
+Linear SVM,rappresentazione,"BoW: 0.7415, TF-IDF: 0.7767",0.0352,0.0103,si'
+Linear SVM,min_df,"5: 0.7762, 10: 0.7767, 20: 0.7722",0.0045,0.0103,entro il rumore
+Linear SVM,max_df,"0.5: 0.7745, 0.7: 0.7767, 1.0: 0.7762",0.0022,0.0103,entro il rumore
+Linear SVM,C,"1e-06: 0.7543, 1e-05: 0.7767, 0.0001: 0.7681, 0.001: 0.7470, 0.01: 0.7223, 0.1: 0.7023, 1.0: 0.6874",0.0893,0.0103,si'
+Linear SVM,class_weight,"balanced: 0.7767, nessuno: 0.7303",0.0464,0.0103,si'
+kNN,rappresentazione,"BoW: 0.7083, TF-IDF: 0.7462",0.0379,0.0073,si'
+kNN,min_df,"5: 0.7462, 10: 0.7459, 20: 0.7404",0.0058,0.0073,entro il rumore
+kNN,n_neighbors,"11: 0.7089, 21: 0.7200, 51: 0.7462, 101: 0.7243, 201: 0.5823",0.1639,0.0073,si'
+kNN,metric,"cosine: 0.7462, euclidean: 0.5841",0.1621,0.0073,si'
+kNN,weights,"distance: 0.7459, uniform: 0.7462",0.0003,0.0073,entro il rumore

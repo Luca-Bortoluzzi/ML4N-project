@@ -1,0 +1,21 @@
+ruolo,modello,rappresentazione,indice,seme partizione,macro-F1 CV,dev. std tra i fold
+scelta nel 2.2c,Logistic Regression,TF-IDF,70,42,0.774,0.0087
+scelta nel 2.2c,Logistic Regression,TF-IDF,70,43,0.7767,0.0138
+scelta nel 2.2c,Logistic Regression,TF-IDF,70,44,0.769,0.0198
+scelta nel 2.2c,Logistic Regression,TF-IDF,70,45,0.7704,0.0135
+scelta nel 2.2c,Logistic Regression,TF-IDF,70,46,0.7826,0.0105
+migliore del modello,Logistic Regression,TF-IDF,102,42,0.7782,0.0131
+migliore del modello,Logistic Regression,TF-IDF,102,43,0.778,0.0222
+migliore del modello,Logistic Regression,TF-IDF,102,44,0.7713,0.0158
+migliore del modello,Logistic Regression,TF-IDF,102,45,0.7756,0.0116
+migliore del modello,Logistic Regression,TF-IDF,102,46,0.7873,0.0123
+migliore del modello,Linear SVM,TF-IDF,118,42,0.7767,0.0103
+migliore del modello,Linear SVM,TF-IDF,118,43,0.7669,0.0137
+migliore del modello,Linear SVM,TF-IDF,118,44,0.7675,0.015
+migliore del modello,Linear SVM,TF-IDF,118,45,0.771,0.0101
+migliore del modello,Linear SVM,TF-IDF,118,46,0.7792,0.0132
+migliore del modello,kNN,TF-IDF,28,42,0.7462,0.0073
+migliore del modello,kNN,TF-IDF,28,43,0.7427,0.0138
+migliore del modello,kNN,TF-IDF,28,44,0.7461,0.0144
+migliore del modello,kNN,TF-IDF,28,45,0.7474,0.0038
+migliore del modello,kNN,TF-IDF,28,46,0.7499,0.0109

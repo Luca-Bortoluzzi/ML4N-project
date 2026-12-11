@@ -1,0 +1,5 @@
+ruolo,modello,rappresentazione,macro-F1 CV media,dev. std della media tra le partizioni,macro-F1 CV min,macro-F1 CV max,"dev. std tra i fold, min","dev. std tra i fold, max"
+scelta nel 2.2c,Logistic Regression,TF-IDF,0.7745,0.0054,0.769,0.7826,0.0087,0.0198
+migliore del modello,Logistic Regression,TF-IDF,0.7781,0.0059,0.7713,0.7873,0.0116,0.0222
+migliore del modello,Linear SVM,TF-IDF,0.7723,0.0055,0.7669,0.7792,0.0101,0.015
+migliore del modello,kNN,TF-IDF,0.7465,0.0026,0.7427,0.7499,0.0038,0.0144

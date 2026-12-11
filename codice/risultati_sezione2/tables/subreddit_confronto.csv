@@ -1,0 +1,5 @@
+feature,iperparametri,macro-F1 CV,dev. std CV,macro-F1 training,macro-F1 test,accuracy test,F1 femminile test,tempo training [s],converge
+solo testo,come nel 2.2c,0.774,0.0087,0.8502,0.8067,0.852,0.7132,3.08,si'
+"solo testo, standardizzato",C = 0.0001,0.7447,0.018,0.853,0.7878,0.84,0.6825,2.96,si'
+solo subreddit,"C = 1e-06, scala = standardizzate, min_utenti = 5",0.7723,0.0165,0.8618,0.788,0.835,0.6881,0.42,si'
+testo + subreddit,"min_utenti = 10, C = 0.0001",0.7974,0.0085,0.9035,0.8167,0.857,0.7307,3.4,si'

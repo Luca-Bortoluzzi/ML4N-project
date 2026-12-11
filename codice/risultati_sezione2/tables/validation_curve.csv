@@ -1,0 +1,23 @@
+modello,rappresentazione,parametro,valore,macro-F1 training,macro-F1 validazione,dev. std validazione,divario
+Logistic Regression,TF-IDF,C,0.0001,0.6311,0.5708,0.0091,0.0604
+Logistic Regression,TF-IDF,C,0.001,0.7974,0.6669,0.0136,0.1305
+Logistic Regression,TF-IDF,C,0.01,0.921,0.7294,0.0075,0.1916
+Logistic Regression,TF-IDF,C,0.1,0.9837,0.7295,0.022,0.2542
+Logistic Regression,TF-IDF,C,1.0,0.9967,0.717,0.0244,0.2796
+Logistic Regression,TF-IDF,C,10.0,0.9983,0.7233,0.0173,0.2751
+Logistic Regression,TF-IDF,C,100.0,0.9988,0.739,0.0185,0.2598
+Linear SVM,BoW,C,1e-05,0.6816,0.6494,0.0236,0.0323
+Linear SVM,BoW,C,0.0001,0.7333,0.6632,0.0176,0.0701
+Linear SVM,BoW,C,0.001,0.8224,0.6945,0.0174,0.1279
+Linear SVM,BoW,C,0.01,0.9247,0.7111,0.0077,0.2137
+Linear SVM,BoW,C,0.1,0.9846,0.7013,0.0171,0.2833
+Linear SVM,BoW,C,1.0,0.998,0.6772,0.0181,0.3208
+Linear SVM,BoW,C,10.0,0.9992,0.6732,0.0179,0.326
+kNN,BoW,n_neighbors,201.0,0.4223,0.422,0.0002,0.0002
+kNN,BoW,n_neighbors,101.0,0.4626,0.4624,0.0167,0.0002
+kNN,BoW,n_neighbors,51.0,0.5302,0.5239,0.0262,0.0063
+kNN,BoW,n_neighbors,21.0,0.608,0.5787,0.0185,0.0292
+kNN,BoW,n_neighbors,11.0,0.6419,0.5829,0.0174,0.059
+kNN,BoW,n_neighbors,5.0,0.7073,0.5923,0.0146,0.115
+kNN,BoW,n_neighbors,3.0,0.7766,0.592,0.009,0.1846
+kNN,BoW,n_neighbors,1.0,0.9975,0.558,0.0029,0.4395

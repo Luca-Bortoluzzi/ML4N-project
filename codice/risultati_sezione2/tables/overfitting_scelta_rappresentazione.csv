@@ -1,0 +1,7 @@
+modello,rappresentazione,macro-F1 CV,dev. std CV,usata per le curve
+Logistic Regression,BoW,0.7132,0.0133,
+Logistic Regression,TF-IDF,0.717,0.0244,si'
+Linear SVM,BoW,0.6772,0.0181,si'
+Linear SVM,TF-IDF,0.6662,0.0123,
+kNN,BoW,0.5923,0.0146,si'
+kNN,TF-IDF,0.572,0.0091,

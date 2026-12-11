@@ -1,0 +1,5 @@
+scenario,commenti tolti,quota commenti tolti [%],utenti training,utenti test,macro-F1 CV,dev. std CV,macro-F1 test,accuracy test,F1 femminile test,tempo training [s],converge,macro-F1 test (utenti comuni),differenza test (utenti comuni)
+nessuna rimozione,0,0.0,4000,1000,0.774,0.0087,0.8067,0.852,0.7132,3.07,si',0.8109,0.0
+senza subreddit sbilanciati,88947,30.046,3800,951,0.6972,0.0243,0.7205,0.7539,0.6238,2.14,si',0.7205,-0.0904
+senza commenti espliciti,2362,0.798,3996,999,0.7691,0.0198,0.7961,0.8408,0.7006,3.08,si',0.7981,-0.0128
+senza entrambi,90486,30.566,3793,951,0.6829,0.0238,0.6941,0.7213,0.6027,2.14,si',0.6941,-0.1168

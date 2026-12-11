@@ -1,0 +1,4 @@
+criterio,subreddit,verso F,verso M,quota commenti tolti [%]
+solo regola di Bayes (criterio della prima versione),276,65,211,30.93
+regola di Bayes + intervallo di Wilson (usato),243,65,178,30.05
+"estremi: P(F|s) < 0,05 o > 0,85, almeno 10 utenti",52,17,35,7.19

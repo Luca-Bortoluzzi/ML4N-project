@@ -1,0 +1,13 @@
+modello,rappresentazione,insieme,utenti,accuracy,precision femminile,recall femminile,F1 maschile,F1 femminile,macro-F1,macro-F1 IC95 basso,macro-F1 IC95 alto,tempo training [s],tempo predizione [s],convergenza
+Logistic Regression,BoW,training,4000,0.9758,0.997,0.9129,0.9837,0.9531,0.9684,,,46.53,2.75,NO (ConvergenceWarning)
+Logistic Regression,BoW,test,1000,0.797,0.6324,0.5926,0.8626,0.6119,0.7372,0.704,0.768,46.53,0.56,NO (ConvergenceWarning)
+Logistic Regression,TF-IDF,training,4000,0.9972,1.0,0.9898,0.9981,0.9949,0.9965,,,60.76,2.75,NO (ConvergenceWarning)
+Logistic Regression,TF-IDF,test,1000,0.796,0.6241,0.6148,0.8607,0.6194,0.74,0.71,0.77,60.76,0.58,NO (ConvergenceWarning)
+Linear SVM,BoW,training,4000,0.9982,1.0,0.9935,0.9988,0.9967,0.9978,,,3.48,2.68,si
+Linear SVM,BoW,test,1000,0.766,0.5588,0.6333,0.8357,0.5938,0.7147,0.683,0.745,3.48,0.54,si
+Linear SVM,TF-IDF,training,4000,0.999,1.0,0.9963,0.9993,0.9981,0.9987,,,3.07,2.39,si
+Linear SVM,TF-IDF,test,1000,0.747,0.5262,0.6333,0.8199,0.5748,0.6974,0.667,0.729,3.07,0.5,si
+kNN,BoW,training,4000,0.8007,0.7092,0.443,0.8724,0.5454,0.7089,,,10.15,3.91,si
+kNN,BoW,test,1000,0.713,0.453,0.3037,0.8147,0.3636,0.5892,0.556,0.621,10.15,1.08,si
+kNN,TF-IDF,training,4000,0.799,0.7106,0.43,0.8717,0.5358,0.7038,,,3.08,3.78,si
+kNN,TF-IDF,test,1000,0.73,0.5,0.3185,0.8267,0.3891,0.6079,0.573,0.64,3.08,0.84,si

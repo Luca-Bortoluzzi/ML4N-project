@@ -1,0 +1,3 @@
+modello,valore piu' complesso,max_iter,iterazioni,converge
+Logistic Regression,100.0,3000,113,si'
+Linear SVM,10.0,5000,647,si'

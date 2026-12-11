@@ -1,0 +1,33 @@
+modello,rappresentazione,max_df,min_df,C,class_weight,macro-F1 validazione,dev. std validazione,macro-F1 training,accuracy validazione,tempo training [s],indice,metric,n_neighbors,weights,ruolo
+Linear SVM,TF-IDF,0.5,20,1e-05,balanced,0.771,0.0099,0.8399,0.8067,2.41,62,,,,piu' semplice del modello
+Linear SVM,TF-IDF,0.7,20,1e-05,balanced,0.7722,0.0103,0.8411,0.808,2.43,146,,,,candidata
+Linear SVM,TF-IDF,1.0,20,1e-05,balanced,0.7718,0.0104,0.8416,0.8078,2.4,230,,,,candidata
+Linear SVM,TF-IDF,0.5,10,1e-05,balanced,0.7731,0.0131,0.8529,0.8098,2.47,34,,,,candidata
+Linear SVM,TF-IDF,0.7,10,1e-05,balanced,0.7767,0.0103,0.8541,0.8125,2.45,118,,,,candidata
+Linear SVM,TF-IDF,1.0,10,1e-05,balanced,0.7751,0.0118,0.8536,0.8112,2.48,202,,,,candidata
+Linear SVM,TF-IDF,0.5,5,1e-05,balanced,0.7745,0.0128,0.8625,0.8118,2.46,6,,,,candidata
+Linear SVM,TF-IDF,0.7,5,1e-05,balanced,0.7755,0.0113,0.8631,0.812,2.46,90,,,,candidata
+Linear SVM,TF-IDF,1.0,5,1e-05,balanced,0.7762,0.0111,0.8634,0.8125,2.47,174,,,,candidata
+Linear SVM,TF-IDF,0.5,10,0.0001,balanced,0.7653,0.009,0.9266,0.8108,2.5,38,,,,candidata
+Linear SVM,TF-IDF,0.7,10,0.0001,balanced,0.7656,0.0087,0.9271,0.8112,2.43,122,,,,candidata
+Linear SVM,TF-IDF,0.5,5,0.0001,balanced,0.7681,0.0115,0.937,0.814,2.45,10,,,,candidata
+Linear SVM,TF-IDF,0.7,5,0.0001,balanced,0.7676,0.0073,0.937,0.8135,2.47,94,,,,candidata
+Linear SVM,TF-IDF,1.0,5,0.0001,balanced,0.7666,0.0071,0.9374,0.813,2.46,178,,,,candidata
+Logistic Regression,TF-IDF,0.5,20,0.0001,balanced,0.774,0.0087,0.8509,0.827,2.59,70,,,,scelta nel 2.2c
+Logistic Regression,TF-IDF,0.7,20,0.0001,balanced,0.7717,0.0081,0.8509,0.8252,2.61,166,,,,candidata
+Logistic Regression,TF-IDF,1.0,20,0.0001,balanced,0.7727,0.0084,0.8514,0.826,2.56,262,,,,candidata
+Logistic Regression,TF-IDF,0.5,10,0.0001,balanced,0.7762,0.0098,0.8615,0.8292,2.67,38,,,,candidata
+Logistic Regression,TF-IDF,0.7,10,0.0001,balanced,0.7772,0.0108,0.8605,0.8307,2.63,134,,,,candidata
+Logistic Regression,TF-IDF,1.0,10,0.0001,balanced,0.7763,0.0111,0.8605,0.83,2.62,230,,,,candidata
+Logistic Regression,TF-IDF,0.5,5,0.0001,balanced,0.7774,0.012,0.87,0.8305,2.66,6,,,,candidata
+Logistic Regression,TF-IDF,0.7,5,0.0001,balanced,0.7782,0.0131,0.8694,0.8317,2.71,102,,,,candidata
+Logistic Regression,TF-IDF,1.0,5,0.0001,balanced,0.7782,0.0129,0.8693,0.8317,2.78,198,,,,candidata
+Logistic Regression,TF-IDF,0.5,20,0.001,balanced,0.767,0.0073,0.9207,0.82,2.7,74,,,,candidata
+Logistic Regression,TF-IDF,0.7,20,0.001,balanced,0.7652,0.0088,0.9192,0.819,2.7,170,,,,candidata
+Logistic Regression,TF-IDF,1.0,20,0.001,balanced,0.7657,0.0081,0.9197,0.8195,2.72,266,,,,candidata
+Logistic Regression,TF-IDF,0.5,10,0.001,balanced,0.7715,0.0089,0.9311,0.8245,2.77,42,,,,candidata
+Logistic Regression,TF-IDF,0.7,10,0.001,balanced,0.7738,0.011,0.9305,0.8265,2.78,138,,,,candidata
+Logistic Regression,TF-IDF,1.0,10,0.001,balanced,0.7733,0.01,0.9304,0.8263,2.8,234,,,,candidata
+Logistic Regression,TF-IDF,0.5,5,0.001,balanced,0.7742,0.01,0.9375,0.8278,2.78,10,,,,candidata
+Logistic Regression,TF-IDF,0.7,5,0.001,balanced,0.7736,0.0101,0.9378,0.8278,2.87,106,,,,candidata
+Logistic Regression,TF-IDF,1.0,5,0.001,balanced,0.7743,0.011,0.9371,0.8282,2.88,202,,,,candidata

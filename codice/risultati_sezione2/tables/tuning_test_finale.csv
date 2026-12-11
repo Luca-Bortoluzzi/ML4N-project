@@ -1,0 +1,4 @@
+pipeline,macro-F1 training,macro-F1 test,macro-F1 test IC95,accuracy test,F1 femminile test,tempo training [s],converge
+Logistic Regression (TF-IDF) — SCELTA,0.8502,0.8067,0.779–0.834,0.852,0.7132,3.05,si'
+Linear SVM (TF-IDF) — informativo,0.8535,0.78,0.751–0.807,0.815,0.6922,2.97,si'
+kNN (TF-IDF) — informativo,0.7612,0.7743,0.745–0.804,0.82,0.6727,2.93,—

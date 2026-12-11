@@ -1,0 +1,3 @@
+controllo,sorteggi,semi,macro-F1 CV media,dev. std tra i sorteggi (CV),macro-F1 test media,dev. std tra i sorteggi (test),macro-F1 test (utenti comuni) media
+controllo di 'senza entrambi',10,42–51,0.7426,0.0066,0.7638,0.0075,0.7638
+controllo di 'senza commenti espliciti',10,42–51,0.7749,0.0016,0.8082,0.0043,0.811

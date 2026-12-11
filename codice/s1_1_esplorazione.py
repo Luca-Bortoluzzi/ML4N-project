@@ -488,8 +488,10 @@ def report_markdown(out: Path, summaries: list[dict], t: dict, checks: list[dict
               "## File generati", "",
               "- `tables/`: statistiche, frequenze, distribuzioni, controllo etichette e integrità (versionate).",
               "- `figures/`: istogrammi, ECDF, subreddit, grafici temporali e confronto tra classi (versionate).",
-              "- `data_clean/`: dati ripuliti dai duplicati esatti; non versionata (i CSV sono esclusi da `.gitignore`),",
-              "  si rigenera con questo script.", ""]
+              "- `data_clean/`: dati ripuliti dai duplicati esatti e dalle righe senza testo o autore; non versionata",
+              "  (i CSV sono esclusi da `.gitignore`), si rigenera con questo script. I commenti `[deleted]`/`[removed]`",
+              "  sono solo contati, non tolti: li toglie il preprocessing (1.2), per questo i conteggi di righe pulite",
+              "  di 1.1 e 1.2 differiscono di quei commenti. Nessuno script successivo legge `data_clean/`.", ""]
     (out / "report_s1_1.md").write_text("\n".join(lines), encoding="utf-8")
 
 

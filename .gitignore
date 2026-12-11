@@ -12,7 +12,7 @@ token*.txt
 *.txt
 *.gz
 logs/
-
+.claude/
 # requirements.txt va versionato nonostante la regola *.txt
 !requirements.txt
 

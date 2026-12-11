@@ -174,8 +174,10 @@ k = 12
 tab_loading = pd.DataFrame([{
     "componente": pc,
     "varianza [%]": round(100 * pca.explained_variance_ratio_[i], 2),
-    "loading più positivi": ", ".join(f"{w} ({v:.2f})" for w, v in loadings[pc].nlargest(k).items()),
-    "loading più negativi": ", ".join(f"{w} ({v:.2f})" for w, v in loadings[pc].nsmallest(k).items()),
+    # "più alti" / "più bassi" e non "positivi" / "negativi": se una componente ha tutti i loading dello stesso
+    # segno (la PC1, 100% positivi), i "più bassi" sono vicini a 0, non negativi
+    "loading più alti": ", ".join(f"{w} ({v:.2f})" for w, v in loadings[pc].nlargest(k).items()),
+    "loading più bassi": ", ".join(f"{w} ({v:.2f})" for w, v in loadings[pc].nsmallest(k).items()),
 } for i, pc in enumerate(loadings.columns)])
 salva_tabella(tab_loading, "pca_loading_top_parole")
 with pd.option_context("display.max_colwidth", None):
@@ -384,7 +386,10 @@ varianza conservata non garantisce di distinguere il genere (vedi sotto).
 Sì per le prime, lette dalle parole con loading più alto e più basso (`tables/pca_loading_top_parole.csv`,
 `figures/pca_loading_pc1_pc2.png`):
 
-{md(tab_loading[["componente", "varianza [%]", "loading più positivi", "loading più negativi"]].head(5))}
+{md(tab_loading[["componente", "varianza [%]", "loading più alti", "loading più bassi"]].head(5))}
+
+"Loading più bassi" sono i valori più piccoli, non per forza negativi: per la PC1, che ha tutti i loading positivi,
+sono le parole quasi scorrelate dalla componente.
 
 {md(legame)}
 

@@ -269,7 +269,8 @@ def esegui_scenario(nome: str, base, commenti, tieni, train, test, pesi: bool = 
     riga = {"scenario": nome,
             "commenti tolti": int((~tieni).sum()), "quota commenti tolti [%]": round(100 * float((~tieni).mean()), 3),
             "utenti training": len(tr), "utenti test": len(te),
-            "macro-F1 CV": round(cv["test_score"].mean(), 4), "dev. std CV": round(cv["test_score"].std(), 4),
+            "macro-F1 CV": round(float(cv["test_score"].mean()), 4),
+            "dev. std CV": round(float(cv["test_score"].std()), 4),
             "macro-F1 test": round(f1_score(te["gender"], te["pred"], average="macro"), 4),
             "accuracy test": round(accuracy_score(te["gender"], te["pred"]), 4),
             "F1 femminile test": round(f1_score(te["gender"], te["pred"], pos_label=1), 4),
@@ -432,7 +433,15 @@ def main() -> int:
 
     log.info("\n%s", confronto.to_string(index=False))
     log.info("\n%s", controlli.to_string(index=False))
-    log.info("\n%s", fasce.pivot(index="fascia", columns="scenario", values="macro-F1").to_string())
+    # Tabella per fascia sui soli utenti di test comuni a tutti gli scenari e controlli: la riga "tutti" NON e' il
+    # test completo (1.000 utenti), per questo differisce dalla macro-F1 test del 2.2c / 2.2d. Righe nell'ordine
+    # delle fasce (il pivot le ordinerebbe alfabeticamente: 1-5, 21-100, 6-20, >100).
+    etichetta_tutti = f"tutti ({len(comuni)} utenti comuni)"
+    tab_fasce = (fasce.pivot(index="fascia", columns="scenario", values="macro-F1")
+                 .reindex(FASCE + ["tutti"])[SCENARI]
+                 .rename(index={"tutti": etichetta_tutti}).reset_index())
+    log.info("Macro-F1 per fascia sui %d utenti di test comuni (non sui %d del test completo):\n%s",
+             len(comuni), len(test), tab_fasce.to_string(index=False))
 
     tab_sub = scelti[["subreddit", "verso", "utenti", "femminili", "quota F", "Wilson basso", "Wilson alto", "LR", "P(F|s)"]]
     testo = f"""# ML4N Project 7 — Sezione 2.3b: rimozione delle scorciatoie
@@ -488,7 +497,11 @@ diversi. La differenza tra lo scenario e il suo controllo è l'effetto delle sco
 {md(controlli)}
 
 ## Per numero di commenti (utenti di test comuni, fascia dal numero originale di commenti)
-{md(fasce.pivot(index='fascia', columns='scenario', values='macro-F1').reindex(FASCE + ['tutti']).reset_index()[['fascia'] + SCENARI])}
+La tabella usa solo i {len(comuni)} utenti di test presenti in tutti gli scenari e in tutti i controlli (su {len(test)}):
+la riga "tutti" è quindi la macro-F1 su questi utenti, non sull'intero test, e per "nessuna rimozione" vale
+{confronto.loc[0, 'macro-F1 test (utenti comuni)']:.4f} invece di {confronto.loc[0, 'macro-F1 test']:.4f} (punto 2.2c).
+
+{md(tab_fasce)}
 
 ## 5. Parole con il peso maggiore (peso x dev. std della feature)
 "quota 1 utente": quota delle occorrenze della parola nel training dovuta al solo utente che la usa di più. Vicina a 1

@@ -70,8 +70,11 @@ GRIGLIE = {
         # max_iter alto: con i conteggi non standardizzati lbfgs converge lentamente (lab_5)
         "modello": LogisticRegression(max_iter=MAX_ITER_LOGREG, random_state=SEED),
         # griglia estesa verso C piccoli: una prima ricerca su [0.001, 1] aveva il migliore sul bordo (0.001);
-        # C = 1 (il default) incluso per confrontare con il 2.2a sulla stessa griglia
-        "griglia": {**PREPROCESSING, "modello__C": [1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1] if not RIDOTTA else [1e-4, 1e-2],
+        # C = 1 (il default) incluso per confrontare con il 2.2a sulla stessa griglia.
+        # Estesa anche verso C grandi (10, 100): la validation curve del 2.2b (senza class_weight) risale a C = 100
+        # (0.739 contro 0.7295 del migliore senza class_weight su [1e-5, 1]); la griglia deve coprire quel tratto
+        "griglia": {**PREPROCESSING,
+                    "modello__C": [1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1, 10, 100] if not RIDOTTA else [1e-4, 1e-2],
                     "modello__class_weight": [None, "balanced"]},
     },
     "Linear SVM": {
@@ -117,9 +120,11 @@ def esegui_ricerche(train: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
         tab = pd.DataFrame({
             "modello": nome,
             "rappresentazione": cv["param_tfidf"].map(nome_rappresentazione),
-            # None -> "nessuno": con astype(str) resterebbe un valore mancante, e "None" nei CSV viene riletto come NaN
+            # None -> "nessuno": con astype(str) resterebbe un valore mancante, e "None" nei CSV viene riletto come NaN.
+            # cv_results_ puo' gia' restituire None come NaN (nel run sul cluster la tabella di sensibilita' mostrava
+            # "nan: 0.7295"): si controllano entrambi i casi
             **{c.replace("param_", "").replace("bow__", "").replace("modello__", ""):
-               cv[c].map(lambda v: "nessuno" if v is None else str(v))
+               cv[c].map(lambda v: "nessuno" if v is None or (isinstance(v, float) and np.isnan(v)) else str(v))
                for c in cv.columns if c.startswith("param_") and c != "param_tfidf"},
             "macro-F1 validazione": cv["mean_test_macro_f1"].round(4),
             "dev. std validazione": cv["std_test_macro_f1"].round(4),
@@ -246,10 +251,14 @@ def heatmap(tutti: pd.DataFrame, modello: str, riga_x: str, col_y: str) -> None:
     plt.close()
 
 
-def valuta_test(nome: str, pipe, train: pd.DataFrame, test: pd.DataFrame, addestrare: bool = True
-                ) -> tuple[dict, str, np.ndarray]:
-    """Valuta sul test; con addestrare=False la pipeline e' gia' addestrata sul training (best_estimator_)."""
-    t_fit = float("nan")
+def valuta_test(nome: str, pipe, train: pd.DataFrame, test: pd.DataFrame, addestrare: bool = True,
+                tempo_refit: float | None = None) -> tuple[dict, str, np.ndarray]:
+    """Valuta sul test; con addestrare=False la pipeline e' gia' addestrata sul training (best_estimator_).
+
+    In quel caso il tempo di training e' `tempo_refit` (GridSearchCV.refit_time_: il riaddestramento della
+    migliore sul training completo), cosi' la colonna non resta vuota.
+    """
+    t_fit = float("nan") if tempo_refit is None else float(tempo_refit)
     if addestrare:
         t0 = time.perf_counter()
         pipe.fit(train["doc"], train["gender"])
@@ -317,8 +326,10 @@ def main() -> int:
     for _, riga in migliori.iterrows():
         if riga["modello"] == scelta["modello"]:
             continue
+        ricerca = ricerche[riga["modello"]]
         m, _, _ = valuta_test(f"{riga['modello']} ({riga['rappresentazione']}) — informativo",
-                              ricerche[riga["modello"]].best_estimator_, train, test, addestrare=False)
+                              ricerca.best_estimator_, train, test, addestrare=False,
+                              tempo_refit=getattr(ricerca, "refit_time_", None))
         informativi.append(m)
     finale = pd.DataFrame([m_scelta] + informativi)
     finale.to_csv(TAB / "tuning_test_finale.csv", index=False)
@@ -384,8 +395,10 @@ Heatmap: `figures/tuning_heatmap_logistic_regression.png`, `figures/tuning_heatm
 Regola: tra le configurazioni con macro-F1 di validazione entro una deviazione standard dalla migliore
 (da questa non si distinguono [S7, p. 41]), per ogni modello la più semplice (C più piccolo, k più grande, poi
 vocabolario più piccolo); tra queste, quella con la macro-F1 di validazione più alta. Il tempo di training non
-entra nella scelta: tra le candidate differisce di decimi di secondo, dominati dalla vettorizzazione
-(`report_s2_2_verifiche.md`). Candidate: `tables/tuning_candidate_entro_1std.csv` ({len(candidate)} configurazioni).
+entra nella scelta; il costo delle candidate, misurato a parte senza concorrenza, è in `report_s2_2_verifiche.md`
+(sezione B). La dev. std tra i fold, e quindi la soglia, dipende dalla partizione in fold: la sezione C dello stesso
+report ripete la CV con altre partizioni e dice se la scelta regge. Candidate:
+`tables/tuning_candidate_entro_1std.csv` ({len(candidate)} configurazioni).
 
 **Pipeline scelta: {sc['modello']} con {sc['rappresentazione']}** — macro-F1 CV {sc['macro-F1 validazione']:.4f} ± {sc['dev. std validazione']:.4f}.
 Parametri: `{ {k: (nome_rappresentazione(v) if k == 'tfidf' else v) for k, v in params.items()} }`
@@ -395,7 +408,8 @@ Parametri: `{ {k: (nome_rappresentazione(v) if k == 'tfidf' else v) for k, v in 
 
 IC95: intervallo bootstrap al 95% della macro-F1, ricampionando gli utenti di test (da verificare con il materiale
 del corso). Le righe "informativo" sono state valutate dopo la scelta (modelli già riaddestrati dalla grid
-search, quindi senza tempo di training). {nota_informativi}
+search: il loro tempo di training è quello del riaddestramento finale della grid search, `refit_time_`).
+{nota_informativi}
 
 {confronto} Il guadagno rispetto ai default combina più fattori scelti insieme (C, peso delle classi, soglie del
 vocabolario): la tabella "Come varia la prestazione" dice quali contano davvero.

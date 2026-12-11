@@ -67,7 +67,8 @@ from comune import (FASCE, FIG, FILE_COMMENTI, FILE_MODELLO, N_JOBS, RISULTATI, 
 CV = crea_cv()
 # Scala logaritmica [S8 p. 38]. Le frazioni non standardizzate rendono meglio con C ~ 1, quelle standardizzate
 # con C molto piccoli: la griglia copre entrambe e il migliore non deve cadere sul bordo.
-GRIGLIA_C_SUBREDDIT = [1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1, 10]
+# Estesa a 1e-8 e 1e-7: nel primo run sul cluster il migliore era 1e-6, sul bordo inferiore.
+GRIGLIA_C_SUBREDDIT = [1e-8, 1e-7, 1e-6, 1e-5, 1e-4, 1e-3, 1e-2, 1e-1, 1, 10]
 GRIGLIA_C_ENTRAMBI = [1e-6, 1e-5, 1e-4, 1e-3, 1e-2]
 GRIGLIA_K = [11, 21, 51, 101, 201]                  # se il 2.2c avesse scelto il kNN
 # min_utenti = 1 tiene ogni subreddit del training; 20 il doppio di MIN_DF: la griglia non deve finire sul bordo
@@ -206,17 +207,31 @@ def descrivi(gs: GridSearchCV) -> str:
 
 
 def pesi_subreddit(pipe: Pipeline) -> pd.DataFrame:
-    """Subreddit con il peso maggiore verso 'femminile' (positivo) e verso 'maschile' (negativo)."""
+    """Subreddit con il peso maggiore verso 'femminile' (positivo) e verso 'maschile' (negativo).
+
+    Con C molto piccoli (forte regolarizzazione) i pesi assoluti sono dell'ordine di 1e-3 o meno: arrotondarli a
+    poche cifre decimali li azzera tutti. Si tengono quindi 4 cifre significative e si aggiunge il peso relativo,
+    peso / max |peso|, che non dipende dalla scala dei pesi e si legge allo stesso modo per qualsiasi C.
+    """
+    colonne = ["verso", "subreddit", "peso", "peso relativo"]
     modello = pipe.named_steps["modello"]
     if not hasattr(modello, "coef_"):
         log.warning("Il modello %s non ha pesi (coef_): tabella dei subreddit non calcolata", type(modello).__name__)
-        return pd.DataFrame(columns=["verso", "subreddit", "peso"])
+        return pd.DataFrame(columns=colonne)
     nomi = pipe.named_steps["subreddit"].get_feature_names_out()
     w = modello.coef_.ravel()
+    w_max = float(np.abs(w).max())
+    if w_max == 0:
+        raise ValueError("Tutti i pesi del modello 'solo subreddit' sono nulli: la tabella non avrebbe significato")
     ordine = np.argsort(w)
-    righe = [{"verso": "femminile", "subreddit": nomi[i], "peso": round(float(w[i]), 3)} for i in ordine[::-1][:N_PESI]]
-    righe += [{"verso": "maschile", "subreddit": nomi[i], "peso": round(float(w[i]), 3)} for i in ordine[:N_PESI]]
-    return pd.DataFrame(righe)
+
+    def riga(verso: str, i: int) -> dict:
+        return {"verso": verso, "subreddit": nomi[i], "peso": float(f"{w[i]:.4g}"),
+                "peso relativo": round(float(w[i]) / w_max, 3)}
+
+    righe = [riga("femminile", i) for i in ordine[::-1][:N_PESI]]
+    righe += [riga("maschile", i) for i in ordine[:N_PESI]]
+    return pd.DataFrame(righe, columns=colonne)
 
 
 def per_fascia(test: pd.DataFrame, nomi: list[str]) -> pd.DataFrame:
@@ -379,6 +394,10 @@ i subreddit ed è il controllo di "testo + subreddit". Il test è usato una sola
 Grafico: `figures/subreddit_confronto.png`.
 
 ## Subreddit con il peso maggiore (modello "solo subreddit")
+"peso" = coefficiente del modello (4 cifre significative; iperparametri: {descrivi(gs_b)}; con C piccoli i pesi
+sono piccoli per effetto della regolarizzazione); "peso relativo" = peso / max |peso| su tutti i subreddit, tra -1 e 1:
+è la colonna da leggere per confrontare i subreddit tra loro. Positivo = verso femminile, negativo = verso maschile.
+
 {md(pesi)}
 
 Tabelle: `tables/subreddit_confronto.csv`, `tables/subreddit_per_fascia.csv`, `tables/subreddit_pesi.csv`; griglie
